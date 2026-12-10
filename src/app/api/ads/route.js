@@ -6,6 +6,7 @@ import path from "path";
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { Binary } from "mongodb";
+import { getRequestSession } from "@/lib/auth";
 import {
   ADS_IMG_DIR,
   ensureLocalStorage,
@@ -24,7 +25,10 @@ const EXT_FROM_MIME = {
   "image/webp": "webp",
 };
 
-export async function GET() {
+export async function GET(request) {
+  if (!getRequestSession(request)) {
+    return NextResponse.json({ error: "Unauthorized. Please log in." }, { status: 401 });
+  }
   const ctx = await getMongoContext();
   if (ctx.isMongo && ctx.collection) {
     try {
@@ -44,6 +48,9 @@ export async function GET() {
 }
 
 export async function POST(request) {
+  if (!getRequestSession(request)) {
+    return NextResponse.json({ error: "Unauthorized. Please log in." }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const rawName = typeof body?.name === "string" ? body.name.trim() : "";

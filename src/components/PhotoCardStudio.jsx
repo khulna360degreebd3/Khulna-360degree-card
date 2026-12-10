@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { formatDateToBangla, todayIso, toBanglaDigits } from "@/lib/banglaDate";
 import { BANGLA_FONTS, ensureCanvasFontLoaded, getFontSpec } from "@/lib/banglaFonts";
 import { isFontAvailable } from "@/lib/bijoyConverter";
@@ -78,7 +79,8 @@ function writeLocalFallbackAds(list) {
   }
 }
 
-export default function PhotoCardStudio() {
+export default function PhotoCardStudio({ adminEmail = "" }) {
+  const router = useRouter();
   const [cardState, setCardState] = useState(INITIAL_STATE);
   const [savedAds, setSavedAds] = useState([]);
   const [dbMode, setDbMode] = useState("checking");
@@ -453,6 +455,25 @@ export default function PhotoCardStudio() {
                 className="studio-logo-img"
               />
             </div>
+            {adminEmail && (
+              <div className="admin-bar">
+                <span className="admin-email" title={adminEmail}>
+                  <span className="admin-dot" />
+                  {adminEmail}
+                </span>
+                <button
+                  type="button"
+                  className="logout-btn"
+                  onClick={async () => {
+                    await fetch("/api/auth/logout", { method: "POST" });
+                    router.push("/login");
+                    router.refresh();
+                  }}
+                >
+                  লগআউট
+                </button>
+              </div>
+            )}
           </header>
 
           <div className="mode-tabs" role="tablist" aria-label="কার্ডের ধরন">

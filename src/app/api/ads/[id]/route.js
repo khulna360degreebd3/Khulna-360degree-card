@@ -3,6 +3,7 @@
  */
 import fs from "fs";
 import { NextResponse } from "next/server";
+import { getRequestSession } from "@/lib/auth";
 import {
   ADS_IMG_DIR,
   getMongoContext,
@@ -14,7 +15,10 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function DELETE(_request, { params }) {
+export async function DELETE(request, { params }) {
+  if (!getRequestSession(request)) {
+    return NextResponse.json({ error: "Unauthorized. Please log in." }, { status: 401 });
+  }
   const { id: targetId } = await params;
   if (!/^[A-Za-z0-9_-]+$/.test(targetId || "")) {
     return NextResponse.json({ error: "Invalid ad ID." }, { status: 400 });
