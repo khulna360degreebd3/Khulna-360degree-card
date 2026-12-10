@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateToBangla, todayIso, toBanglaDigits } from "@/lib/banglaDate";
+import { BANGLA_FONTS, ensureCanvasFontLoaded, getFontSpec } from "@/lib/banglaFonts";
 import { isFontAvailable } from "@/lib/bijoyConverter";
 import { CARD_HEIGHT, CARD_HEIGHT_NO_AD, CARD_WIDTH, renderCard } from "@/lib/cardRenderer";
 
@@ -35,7 +36,7 @@ const INITIAL_STATE = {
   subColor: "#111827",
   headline: "",
   headlineFontSize: 72,
-  headlineFont: "Hind Siliguri",
+  headlineFont: "Noto Serif Bengali",
   headlineColor: "#0A0A0A",
   twoToneEnabled: false,
   highlightColor: "#DC2626",
@@ -126,7 +127,7 @@ export default function PhotoCardStudio() {
     async function bootstrap() {
       const [templateHeader, templateBottomBanner] = await Promise.all([
         loadAsset("/assets/template-header.png"),
-        loadAsset("/assets/template-bottom-banner.png"),
+        loadAsset("/assets/default-rupsha-banner-1080x120.png"),
       ]);
       if (!active) return;
       assetsRef.current.templateHeader = templateHeader;
@@ -153,6 +154,13 @@ export default function PhotoCardStudio() {
       }
 
       if (document.fonts && document.fonts.ready) {
+        await Promise.all([
+          ensureCanvasFontLoaded("Noto Serif Bengali", 800),
+          ensureCanvasFontLoaded("Hind Siliguri", 700),
+          ensureCanvasFontLoaded("Noto Sans Bengali", 800),
+          ensureCanvasFontLoaded("Anek Bangla", 800),
+          ensureCanvasFontLoaded("Baloo Da 2", 800),
+        ]);
         await document.fonts.ready;
         if (active) {
           setSutonnyInstalled(isFontAvailable("SutonnyMJ"));
@@ -177,6 +185,26 @@ export default function PhotoCardStudio() {
       }
     };
   }, []);
+
+  // Force-load newly selected Bengali fonts before Canvas draws
+  useEffect(() => {
+    let active = true;
+    async function loadSelectedFonts() {
+      await Promise.all([
+        ensureCanvasFontLoaded(cardState.subFont, getFontSpec(cardState.subFont).subWeight),
+        ensureCanvasFontLoaded(cardState.headlineFont, getFontSpec(cardState.headlineFont).headlineWeight),
+        ensureCanvasFontLoaded(cardState.urlFont, getFontSpec(cardState.urlFont).urlWeight),
+        ensureCanvasFontLoaded(cardState.dateFont, getFontSpec(cardState.dateFont).dateWeight),
+      ]);
+      if (active) {
+        setAssetsVersion((v) => v + 1);
+      }
+    }
+    loadSelectedFonts();
+    return () => {
+      active = false;
+    };
+  }, [cardState.subFont, cardState.headlineFont, cardState.urlFont, cardState.dateFont]);
 
   // Render canvas whenever state or assets change
   useEffect(() => {
@@ -456,10 +484,209 @@ export default function PhotoCardStudio() {
             </button>
           </div>
 
-          {/* Section 1: Photo */}
+          {/* Section 1: Headline & Details */}
           <section className="control-section">
             <div className="section-heading">
               <span className="step-badge">১</span>
+              <h2>শিরোনাম ও বিবরণ</h2>
+            </div>
+
+            {cardState.mode === "quote" && (
+              <div className="two-col">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="speakerNameInput">বক্তার নাম</label>
+                  <input
+                    id="speakerNameInput"
+                    type="text"
+                    className="text-input"
+                    value={cardState.speakerName}
+                    onChange={(e) => updateField({ speakerName: e.target.value })}
+                    placeholder="যেমন: শেখ সালাহউদ্দিন"
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="speakerTitleInput">পদবি / পরিচয়</label>
+                  <input
+                    id="speakerTitleInput"
+                    type="text"
+                    className="text-input"
+                    value={cardState.speakerTitle}
+                    onChange={(e) => updateField({ speakerTitle: e.target.value })}
+                    placeholder="যেমন: সভাপতি, খুলনা..."
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="subHeadlineInput">উপ-শিরোনাম (Sub Headline)</label>
+              <input
+                id="subHeadlineInput"
+                type="text"
+                className="text-input"
+                value={cardState.subHeadline}
+                onChange={(e) => updateField({ subHeadline: e.target.value })}
+                placeholder="সাবহেডিং এখানে লিখুন"
+              />
+            </div>
+
+            <div className="slider-row">
+              <div className="slider-header">
+                <span>উপ-শিরোনাম ফন্ট সাইজ (Sub Font Size)</span>
+                <span className="slider-value">{cardState.subFontSize}px</span>
+              </div>
+              <input
+                type="range"
+                min={18}
+                max={72}
+                value={cardState.subFontSize}
+                onChange={(e) => updateField({ subFontSize: Number(e.target.value) })}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="subFontSelect">উপ-শিরোনাম ফন্ট (Sub Font)</label>
+              <select
+                id="subFontSelect"
+                className="select-input"
+                value={cardState.subFont}
+                onChange={(e) => updateField({ subFont: e.target.value })}
+              >
+                {BANGLA_FONTS.map((font) => (
+                  <option key={font.id} value={font.id}>
+                    {font.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="headlineInput">মূল শিরোনাম (Headline)</label>
+              <textarea
+                id="headlineInput"
+                className="textarea-input"
+                rows={3}
+                value={cardState.headline}
+                onChange={(e) => updateField({ headline: e.target.value })}
+                placeholder="মূল হেডলাইন এখানে লিখুন"
+              />
+              <div className="textarea-meta">
+                <span className="hint-text">টিপস: নির্দিষ্ট শব্দ রঙিন করতে *শব্দ* লিখুন</span>
+                <span className="char-count">{toBanglaDigits(headlineLength)} অক্ষর</span>
+              </div>
+            </div>
+
+            <div className="slider-row">
+              <div className="slider-header">
+                <span>মূল শিরোনাম ফন্ট সাইজ (Headline Font Size)</span>
+                <span className="slider-value">{cardState.headlineFontSize}px</span>
+              </div>
+              <input
+                type="range"
+                min={28}
+                max={110}
+                value={cardState.headlineFontSize}
+                onChange={(e) => updateField({ headlineFontSize: Number(e.target.value) })}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="headlineFontSelect">মূল শিরোনাম ফন্ট (Headline Font)</label>
+              <select
+                id="headlineFontSelect"
+                className="select-input"
+                value={cardState.headlineFont}
+                onChange={(e) => updateField({ headlineFont: e.target.value })}
+              >
+                {BANGLA_FONTS.map((font) => (
+                  <option key={font.id} value={font.id}>
+                    {font.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {usedSutonnyFallback && (
+              <div className="sutonny-notice">
+                SutonnyMJ ফন্টটি আপনার পিসিতে পাওয়া যায়নি; স্বয়ংক্রিয়ভাবে Unicode বাংলা ফন্টে রেন্ডার করা হয়েছে।
+              </div>
+            )}
+
+            <div className="two-col color-section">
+              <div>
+                <label className="field-label">উপ-শিরোনামের রং</label>
+                <div className="swatch-bar">
+                  {SUB_SWATCHES.map((s) => (
+                    <button
+                      key={s.color}
+                      type="button"
+                      className={`swatch${cardState.subColor.toLowerCase() === s.color.toLowerCase() ? " active" : ""}`}
+                      style={{ background: s.color }}
+                      title={s.title}
+                      onClick={() => updateField({ subColor: s.color })}
+                    />
+                  ))}
+                  <label className="swatch swatch-picker" title="কাস্টম রং">
+                    <input
+                      type="color"
+                      value={cardState.subColor}
+                      onChange={(e) => updateField({ subColor: e.target.value })}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="field-label">মূল শিরোনামের রং</label>
+                <div className="swatch-bar">
+                  {HEADLINE_SWATCHES.map((s) => (
+                    <button
+                      key={s.color}
+                      type="button"
+                      className={`swatch${cardState.headlineColor.toLowerCase() === s.color.toLowerCase() ? " active" : ""}`}
+                      style={{ background: s.color }}
+                      title={s.title}
+                      onClick={() => updateField({ headlineColor: s.color })}
+                    />
+                  ))}
+                  <label className="swatch swatch-picker" title="কাস্টম রং">
+                    <input
+                      type="color"
+                      value={cardState.headlineColor}
+                      onChange={(e) => updateField({ headlineColor: e.target.value })}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="highlight-row">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={cardState.twoToneEnabled}
+                  onChange={(e) => updateField({ twoToneEnabled: e.target.checked })}
+                />
+                <span>২য় লাইন লাল হাইলাইট</span>
+              </label>
+              <div className="highlight-color-wrap">
+                <span>হাইলাইট রং:</span>
+                <input
+                  type="color"
+                  className="mini-color-picker"
+                  value={cardState.highlightColor}
+                  onChange={(e) => updateField({ highlightColor: e.target.value })}
+                />
+              </div>
+            </div>
+          </section>
+
+          <div className="divider" />
+
+          {/* Section 2: Photo */}
+          <section className="control-section">
+            <div className="section-heading">
+              <span className="step-badge">২</span>
               <h2>{cardState.mode === "quote" ? "বক্তার ছবি" : "সংবাদের ছবি"}</h2>
             </div>
 
@@ -589,213 +816,6 @@ export default function PhotoCardStudio() {
 
           <div className="divider" />
 
-          {/* Section 2: Headline & Details */}
-          <section className="control-section">
-            <div className="section-heading">
-              <span className="step-badge">২</span>
-              <h2>শিরোনাম ও বিবরণ</h2>
-            </div>
-
-            {cardState.mode === "quote" && (
-              <div className="two-col">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="speakerNameInput">বক্তার নাম</label>
-                  <input
-                    id="speakerNameInput"
-                    type="text"
-                    className="text-input"
-                    value={cardState.speakerName}
-                    onChange={(e) => updateField({ speakerName: e.target.value })}
-                    placeholder="যেমন: শেখ সালাহউদ্দিন"
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="speakerTitleInput">পদবি / পরিচয়</label>
-                  <input
-                    id="speakerTitleInput"
-                    type="text"
-                    className="text-input"
-                    value={cardState.speakerTitle}
-                    onChange={(e) => updateField({ speakerTitle: e.target.value })}
-                    placeholder="যেমন: সভাপতি, খুলনা..."
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="subHeadlineInput">উপ-শিরোনাম (Sub Headline)</label>
-              <input
-                id="subHeadlineInput"
-                type="text"
-                className="text-input"
-                value={cardState.subHeadline}
-                onChange={(e) => updateField({ subHeadline: e.target.value })}
-                placeholder="সাবহেডিং এখানে লিখুন"
-              />
-            </div>
-
-            <div className="slider-row">
-              <div className="slider-header">
-                <span>উপ-শিরোনাম ফন্ট সাইজ (Sub Font Size)</span>
-                <span className="slider-value">{cardState.subFontSize}px</span>
-              </div>
-              <input
-                type="range"
-                min={18}
-                max={72}
-                value={cardState.subFontSize}
-                onChange={(e) => updateField({ subFontSize: Number(e.target.value) })}
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="subFontSelect">উপ-শিরোনাম ফন্ট (Sub Font)</label>
-              <select
-                id="subFontSelect"
-                className="select-input"
-                value={cardState.subFont}
-                onChange={(e) => updateField({ subFont: e.target.value })}
-              >
-                <option value="Hind Siliguri">Hind Siliguri (ডিফল্ট)</option>
-                <option value="Noto Serif Bengali">Noto Serif Bengali</option>
-                <option value="Noto Sans Bengali">Noto Sans Bengali</option>
-                <option value="Tiro Bangla">Tiro Bangla</option>
-                <option value="Baloo Da 2">Baloo Da 2</option>
-                <option value="Anek Bangla">Anek Bangla</option>
-                <option value="Mina">Mina</option>
-                <option value="Galada">Galada</option>
-                <option value="SutonnyMJ">SutonnyMJ (ANSI)</option>
-              </select>
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="headlineInput">মূল শিরোনাম (Headline)</label>
-              <textarea
-                id="headlineInput"
-                className="textarea-input"
-                rows={3}
-                value={cardState.headline}
-                onChange={(e) => updateField({ headline: e.target.value })}
-                placeholder="মূল হেডলাইন এখানে লিখুন"
-              />
-              <div className="textarea-meta">
-                <span className="hint-text">টিপস: নির্দিষ্ট শব্দ রঙিন করতে *শব্দ* লিখুন</span>
-                <span className="char-count">{toBanglaDigits(headlineLength)} অক্ষর</span>
-              </div>
-            </div>
-
-            <div className="slider-row">
-              <div className="slider-header">
-                <span>মূল শিরোনাম ফন্ট সাইজ (Headline Font Size)</span>
-                <span className="slider-value">{cardState.headlineFontSize}px</span>
-              </div>
-              <input
-                type="range"
-                min={28}
-                max={96}
-                value={cardState.headlineFontSize}
-                onChange={(e) => updateField({ headlineFontSize: Number(e.target.value) })}
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="headlineFontSelect">মূল শিরোনাম ফন্ট (Headline Font)</label>
-              <select
-                id="headlineFontSelect"
-                className="select-input"
-                value={cardState.headlineFont}
-                onChange={(e) => updateField({ headlineFont: e.target.value })}
-              >
-                <option value="Hind Siliguri">Hind Siliguri (ডিফল্ট)</option>
-                <option value="Noto Serif Bengali">Noto Serif Bengali</option>
-                <option value="Noto Sans Bengali">Noto Sans Bengali</option>
-                <option value="Tiro Bangla">Tiro Bangla</option>
-                <option value="Baloo Da 2">Baloo Da 2</option>
-                <option value="Anek Bangla">Anek Bangla</option>
-                <option value="Mina">Mina</option>
-                <option value="Galada">Galada</option>
-                <option value="SutonnyMJ">SutonnyMJ (ANSI)</option>
-              </select>
-            </div>
-
-            {usedSutonnyFallback && (
-              <div className="sutonny-notice">
-                SutonnyMJ ফন্টটি আপনার পিসিতে পাওয়া যায়নি; স্বয়ংক্রিয়ভাবে Unicode বাংলা ফন্টে রেন্ডার করা হয়েছে।
-              </div>
-            )}
-
-            <div className="two-col color-section">
-              <div>
-                <label className="field-label">উপ-শিরোনামের রং</label>
-                <div className="swatch-bar">
-                  {SUB_SWATCHES.map((s) => (
-                    <button
-                      key={s.color}
-                      type="button"
-                      className={`swatch${cardState.subColor.toLowerCase() === s.color.toLowerCase() ? " active" : ""}`}
-                      style={{ background: s.color }}
-                      title={s.title}
-                      onClick={() => updateField({ subColor: s.color })}
-                    />
-                  ))}
-                  <label className="swatch swatch-picker" title="কাস্টম রং">
-                    <input
-                      type="color"
-                      value={cardState.subColor}
-                      onChange={(e) => updateField({ subColor: e.target.value })}
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div>
-                <label className="field-label">মূল শিরোনামের রং</label>
-                <div className="swatch-bar">
-                  {HEADLINE_SWATCHES.map((s) => (
-                    <button
-                      key={s.color}
-                      type="button"
-                      className={`swatch${cardState.headlineColor.toLowerCase() === s.color.toLowerCase() ? " active" : ""}`}
-                      style={{ background: s.color }}
-                      title={s.title}
-                      onClick={() => updateField({ headlineColor: s.color })}
-                    />
-                  ))}
-                  <label className="swatch swatch-picker" title="কাস্টম রং">
-                    <input
-                      type="color"
-                      value={cardState.headlineColor}
-                      onChange={(e) => updateField({ headlineColor: e.target.value })}
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <div className="highlight-row">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={cardState.twoToneEnabled}
-                  onChange={(e) => updateField({ twoToneEnabled: e.target.checked })}
-                />
-                <span>২য় লাইন লাল হাইলাইট</span>
-              </label>
-              <div className="highlight-color-wrap">
-                <span>হাইলাইট রং:</span>
-                <input
-                  type="color"
-                  className="mini-color-picker"
-                  value={cardState.highlightColor}
-                  onChange={(e) => updateField({ highlightColor: e.target.value })}
-                />
-              </div>
-            </div>
-          </section>
-
-          <div className="divider" />
-
           {/* Section 3: Website & Advertisement */}
           <section className="control-section">
             <div className="section-heading">
@@ -850,11 +870,11 @@ export default function PhotoCardStudio() {
                 value={cardState.urlFont}
                 onChange={(e) => updateField({ urlFont: e.target.value })}
               >
-                <option value="Hind Siliguri">Hind Siliguri (ডিফল্ট)</option>
-                <option value="Noto Serif Bengali">Noto Serif Bengali</option>
-                <option value="Noto Sans Bengali">Noto Sans Bengali</option>
-                <option value="Baloo Da 2">Baloo Da 2</option>
-                <option value="SutonnyMJ">SutonnyMJ (ANSI)</option>
+                {BANGLA_FONTS.map((font) => (
+                  <option key={font.id} value={font.id}>
+                    {font.label}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -867,10 +887,10 @@ export default function PhotoCardStudio() {
                 >
                   <img
                     className="ad-thumb"
-                    src="/assets/template-bottom-banner.png"
-                    alt="ডিফল্ট রূপসা ব্রিজ ব্যানার"
+                    src="/assets/default-rupsha-banner-1080x120.png"
+                    alt="ডিফল্ট রূপসা ব্রিজ ব্যানার (1080×120)"
                   />
-                  <div className="ad-label">ডিফল্ট রূপসা ব্রিজ ব্যানার</div>
+                  <div className="ad-label">ডিফল্ট রূপসা ব্রিজ (1080×120)</div>
                 </div>
 
                 {savedAds.map((ad) => (
@@ -991,12 +1011,11 @@ export default function PhotoCardStudio() {
                 value={cardState.dateFont}
                 onChange={(e) => updateField({ dateFont: e.target.value })}
               >
-                <option value="Noto Serif Bengali">Noto Serif Bengali (ডিফল্ট)</option>
-                <option value="Hind Siliguri">Hind Siliguri</option>
-                <option value="Noto Sans Bengali">Noto Sans Bengali</option>
-                <option value="Tiro Bangla">Tiro Bangla</option>
-                <option value="Baloo Da 2">Baloo Da 2</option>
-                <option value="SutonnyMJ">SutonnyMJ (ANSI)</option>
+                {BANGLA_FONTS.map((font) => (
+                  <option key={font.id} value={font.id}>
+                    {font.label}
+                  </option>
+                ))}
               </select>
             </div>
           </section>

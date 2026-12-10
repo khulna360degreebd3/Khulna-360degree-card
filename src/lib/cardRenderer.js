@@ -3,10 +3,11 @@
  * Matches the master Image 1 (blank layout) and Image 2 (filled news card) design.
  */
 import { convertUnicodeToBijoy } from "@/lib/bijoyConverter";
+import { getFontSpec } from "@/lib/banglaFonts";
 
 export const CARD_WIDTH = 1080;
 export const CARD_HEIGHT = 1296;
-export const CARD_HEIGHT_NO_AD = 1056;
+export const CARD_HEIGHT_NO_AD = 1176;
 
 function roundedRectPath(ctx, x, y, w, h, r) {
   const radius = Math.min(r, w / 2, h / 2);
@@ -30,29 +31,32 @@ function resolveFontAndText(rawText, fontKey, sutonnyInstalled) {
       return {
         text: convertUnicodeToBijoy(text),
         fontFamily: '"SutonnyMJ", "Noto Serif Bengali", sans-serif',
+        headlineWeight: 700,
+        subWeight: 700,
+        dateWeight: 700,
+        urlWeight: 400,
         usedFallback: false,
       };
     }
     return {
       text,
       fontFamily: '"Noto Serif Bengali", "Hind Siliguri", serif',
+      headlineWeight: 800,
+      subWeight: 700,
+      dateWeight: 700,
+      urlWeight: 600,
       usedFallback: true,
     };
   }
 
-  const familyMap = {
-    "Hind Siliguri": '"Hind Siliguri", "Noto Sans Bengali", sans-serif',
-    "Noto Serif Bengali": '"Noto Serif Bengali", "Tiro Bangla", serif',
-    "Noto Sans Bengali": '"Noto Sans Bengali", "Hind Siliguri", sans-serif',
-    "Tiro Bangla": '"Tiro Bangla", "Noto Serif Bengali", serif',
-    "Baloo Da 2": '"Baloo Da 2", "Hind Siliguri", sans-serif',
-    "Anek Bangla": '"Anek Bangla", "Hind Siliguri", sans-serif',
-    "Mina": '"Mina", "Hind Siliguri", sans-serif',
-    "Galada": '"Galada", "Noto Serif Bengali", cursive',
-  };
+  const spec = getFontSpec(fontKey);
   return {
     text,
-    fontFamily: familyMap[fontKey] || '"Hind Siliguri", sans-serif',
+    fontFamily: spec.cssFamily,
+    headlineWeight: spec.headlineWeight,
+    subWeight: spec.subWeight,
+    dateWeight: spec.dateWeight,
+    urlWeight: spec.urlWeight,
     usedFallback: false,
   };
 }
@@ -203,15 +207,15 @@ function drawHeader(ctx, state, assets, sutonnyInstalled) {
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     if (d1.text && d2.text) {
-      ctx.font = `700 25px ${d1.fontFamily}`;
+      ctx.font = `${d1.dateWeight} 25px ${d1.fontFamily}`;
       ctx.fillText(d1.text, 886, 58, 178);
-      ctx.font = `600 23px ${d2.fontFamily}`;
+      ctx.font = `${Math.min(600, d2.dateWeight)} 23px ${d2.fontFamily}`;
       ctx.fillStyle = "#1F2937";
       ctx.fillText(d2.text, 886, 92, 178);
     } else {
       const single = d1.text || d2.text;
-      const singleFamily = d1.text ? d1.fontFamily : d2.fontFamily;
-      ctx.font = `700 26px ${singleFamily}`;
+      const singleInfo = d1.text ? d1 : d2;
+      ctx.font = `${singleInfo.dateWeight} 26px ${singleInfo.fontFamily}`;
       ctx.fillText(single, 886, 74, 178);
     }
     ctx.restore();
@@ -289,71 +293,15 @@ function drawCoverImage(ctx, img, boxX, boxY, boxW, boxH, zoomPct, offsetX, offs
   ctx.drawImage(img, dx, dy, drawW, drawH);
 }
 
-function drawSubHeadlineCapsule(ctx, state, sutonnyInstalled, capsuleY) {
-  const capX = 56;
-  const capW = CARD_WIDTH - 112;
-  const capH = 56;
-  const capR = 28;
-
-  ctx.save();
-  roundedRectPath(ctx, capX, capsuleY, capW, capH, capR);
-  const grad = ctx.createLinearGradient(capX, capsuleY, capX, capsuleY + capH);
-  grad.addColorStop(0, "#ECEFF4");
-  grad.addColorStop(1, "#E2E7EE");
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "#C2CBD6";
-  ctx.stroke();
-
-  const subTrimmed = String(state.subHeadline || "").trim();
-  if (subTrimmed) {
-    const subInfo = resolveFontAndText(subTrimmed, state.subFont, sutonnyInstalled);
-    const subSize = Math.max(18, Math.min(44, Number(state.subFontSize) || 34));
-    ctx.font = `700 ${subSize}px ${subInfo.fontFamily}`;
-    ctx.fillStyle = state.subColor || "#111827";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(subInfo.text, CARD_WIDTH / 2, capsuleY + capH / 2 + 1, capW - 44);
-  }
-  ctx.restore();
-}
-
-function drawFooterSwooshOnly(ctx, footerTop) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0, footerTop - 22);
-  ctx.quadraticCurveTo(280, footerTop - 6, 620, footerTop + 2);
-  ctx.lineTo(1080, footerTop - 20);
-  ctx.lineTo(1080, footerTop + 8);
-  ctx.lineTo(0, footerTop + 8);
-  ctx.closePath();
-  ctx.fillStyle = "#F00507";
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(0, footerTop - 10);
-  ctx.quadraticCurveTo(320, footerTop - 1, 680, footerTop + 3);
-  ctx.quadraticCurveTo(900, footerTop - 2, 1080, footerTop - 12);
-  ctx.lineTo(1080, footerTop + 10);
-  ctx.lineTo(0, footerTop + 10);
-  ctx.closePath();
-  ctx.fillStyle = "#04820C";
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawPromoOrAdBanner(ctx, state, assets, cardHeight) {
-  const footerTop = cardHeight - 92;
-
+function drawPromoOrAdBanner(ctx, state, assets) {
   if (state.selectedAdId === "none") {
-    drawFooterSwooshOnly(ctx, footerTop);
     return;
   }
 
+  const bannerY = 1084;
+  const bannerH = 120;
+
   if (state.selectedAdId === "default") {
-    const bannerY = 951;
-    const bannerH = 254;
     if (assets.templateBottomBanner && assets.templateBottomBanner.complete && assets.templateBottomBanner.naturalWidth > 0) {
       ctx.drawImage(assets.templateBottomBanner, 0, bannerY, CARD_WIDTH, bannerH);
     }
@@ -367,23 +315,24 @@ function drawPromoOrAdBanner(ctx, state, assets, cardHeight) {
   ) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, 956, CARD_WIDTH, 224);
+    ctx.rect(0, bannerY, CARD_WIDTH, bannerH);
     ctx.clip();
-    drawCoverImage(ctx, assets.customAdImg, 0, 956, CARD_WIDTH, 224, 100, 0, 0, "contain");
+    drawCoverImage(ctx, assets.customAdImg, 0, bannerY, CARD_WIDTH, bannerH, 100, 0, 0, "contain");
     ctx.restore();
   }
-
-  drawFooterSwooshOnly(ctx, footerTop);
 }
 
 function drawFooter(ctx, state, sutonnyInstalled, cardHeight) {
   const footerTop = cardHeight - 92;
   ctx.save();
-  // Solid green footer bar matching the reference Night Bridge bottom (#035A15)
-  ctx.fillStyle = "#035A15";
-  ctx.fillRect(0, footerTop, CARD_WIDTH, cardHeight - footerTop);
+  // Flush crimson separator strip + solid green footer bar with zero white gap
+  ctx.fillStyle = "#E10101";
+  ctx.fillRect(0, footerTop, CARD_WIDTH, 4);
 
-  const cy = footerTop + 46;
+  ctx.fillStyle = "#035A15";
+  ctx.fillRect(0, footerTop + 4, CARD_WIDTH, cardHeight - (footerTop + 4));
+
+  const cy = footerTop + 48;
 
   // 1. Facebook circle
   ctx.fillStyle = "#FFFFFF";
@@ -427,7 +376,7 @@ function drawFooter(ctx, state, sutonnyInstalled, cardHeight) {
     ctx.fillStyle = "#FFFFFF";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = `600 ${handleSize}px ${handleInfo.fontFamily}`;
+    ctx.font = `${handleInfo.urlWeight} ${handleSize}px ${handleInfo.fontFamily}`;
     ctx.fillText(handleInfo.text, 272, cy + 1, 290);
   }
 
@@ -448,11 +397,11 @@ function drawFooter(ctx, state, sutonnyInstalled, cardHeight) {
 }
 
 function renderNewsCard(ctx, state, assets, sutonnyInstalled) {
-  // 1. Exact News Photo Frame matching reference card (20, 202, 1040 x 433)
+  // 1. Larger News Photo Frame (20, 202, 1040 x 574)
   const photoX = 20;
   const photoY = 202;
   const photoW = 1040;
-  const photoH = 433;
+  const photoH = 574;
   const radius = 24;
 
   ctx.save();
@@ -492,24 +441,50 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled) {
   ctx.strokeStyle = "#1B8A5A";
   ctx.stroke();
 
-  // 2. Sub-headline Rounded Grey Capsule
-  drawSubHeadlineCapsule(ctx, state, sutonnyInstalled, 652);
+  // 2. Editorial Text Zone (clean white background, no grey capsule border)
+  let zoneTop = 792;
+  const zoneBottom = 1072;
+
+  const subTrimmed = String(state.subHeadline || "").trim();
+  if (subTrimmed) {
+    const subInfo = resolveFontAndText(subTrimmed, state.subFont, sutonnyInstalled);
+    const subSize = Math.max(18, Math.min(72, Number(state.subFontSize) || 34));
+    ctx.save();
+    ctx.font = `${subInfo.subWeight} ${subSize}px ${subInfo.fontFamily}`;
+    const subLines = wrapStyledLines(
+      ctx,
+      subInfo.text,
+      980,
+      state.subColor || "#111827",
+      state.subColor || "#111827",
+      false
+    );
+    const subLineH = Math.round(subSize * 1.24);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = state.subColor || "#111827";
+    for (const lineTokens of subLines.slice(0, 2)) {
+      const lineStr = lineTokens.map((t) => t.word).join(" ");
+      ctx.fillText(lineStr, CARD_WIDTH / 2, zoneTop, 990);
+      zoneTop += subLineH;
+    }
+    ctx.restore();
+    zoneTop += 8;
+  }
 
   // 3. Main Headline Zone + Vertical Red Accent Bar
-  const zoneTop = 720;
-  const zoneBottom = 940;
   const hlTrimmed = String(state.headline || "").trim();
 
   if (!hlTrimmed) {
     // Blank layout: draw vertical red bar slot
     ctx.fillStyle = "#E10101";
-    ctx.fillRect(35, 726, 13, Math.min(210, zoneBottom - 726));
+    ctx.fillRect(35, zoneTop + 10, 13, Math.max(60, zoneBottom - zoneTop - 22));
     return;
   }
 
   const hlInfo = resolveFontAndText(hlTrimmed, state.headlineFont, sutonnyInstalled);
-  const hlSize = Math.max(28, Math.min(96, Number(state.headlineFontSize) || 72));
-  const hlFont = `800 ${hlSize}px ${hlInfo.fontFamily}`;
+  const hlSize = Math.max(28, Math.min(110, Number(state.headlineFontSize) || 72));
+  const hlFont = `${hlInfo.headlineWeight} ${hlSize}px ${hlInfo.fontFamily}`;
 
   ctx.save();
   ctx.font = hlFont;
@@ -567,7 +542,7 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   const panelX = 20;
   const panelY = 202;
   const panelW = CARD_WIDTH - 40;
-  const panelBottom = 940;
+  const panelBottom = 1072;
   const panelH = panelBottom - panelY;
 
   ctx.save();
@@ -606,9 +581,9 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   const subTrimmed = String(state.subHeadline || "").trim();
   if (subTrimmed) {
     const subInfo = resolveFontAndText(subTrimmed, state.subFont, sutonnyInstalled);
-    const subSize = Math.max(18, Math.min(44, Number(state.subFontSize) || 30));
+    const subSize = Math.max(18, Math.min(52, Number(state.subFontSize) || 30));
     ctx.save();
-    ctx.font = `700 ${subSize}px ${subInfo.fontFamily}`;
+    ctx.font = `${subInfo.subWeight} ${subSize}px ${subInfo.fontFamily}`;
     ctx.fillStyle = state.subColor || "#0E7117";
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
@@ -673,9 +648,9 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   const quoteBottom = avatarCy - avatarR - 20;
   if (hlTrimmed) {
     const hlInfo = resolveFontAndText(hlTrimmed, state.headlineFont, sutonnyInstalled);
-    const hlSize = Math.max(28, Math.min(80, Number(state.headlineFontSize) || 54));
+    const hlSize = Math.max(28, Math.min(96, Number(state.headlineFontSize) || 54));
     ctx.save();
-    ctx.font = `700 ${hlSize}px ${hlInfo.fontFamily}`;
+    ctx.font = `${hlInfo.headlineWeight} ${hlSize}px ${hlInfo.fontFamily}`;
     const lines = wrapStyledLines(
       ctx,
       hlInfo.text,
@@ -728,7 +703,7 @@ export function renderCard(canvas, state, assets, sutonnyInstalled) {
     renderNewsCard(ctx, state, assets, sutonnyInstalled);
   }
 
-  drawPromoOrAdBanner(ctx, state, assets, cardHeight);
+  drawPromoOrAdBanner(ctx, state, assets);
   drawFooter(ctx, state, sutonnyInstalled, cardHeight);
 
   const anySutonnySelected =

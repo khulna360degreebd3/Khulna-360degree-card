@@ -1,4 +1,5 @@
 import "./globals.css";
+import { GOOGLE_FONTS_HREF } from "@/lib/banglaFonts";
 
 export const metadata = {
   title: "খুলনা মেইল — নিউজ ফটো কার্ড জেনারেটর",
@@ -11,10 +12,7 @@ export default function RootLayout({ children }) {
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;600;700;800&family=Baloo+Da+2:wght@500;600;700;800&family=Galada&family=Hind+Siliguri:wght@400;500;600;700&family=Mina:wght@400;700&family=Noto+Sans+Bengali:wght@400;600;700;800&family=Noto+Serif+Bengali:wght@400;600;700;800&family=Tiro+Bangla&display=swap"
-          rel="stylesheet"
-        />
+        <link href={GOOGLE_FONTS_HREF} rel="stylesheet" />
       </head>
       <body>{children}</body>
     </html>
