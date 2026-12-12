@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { formatDateToBangla, todayIso, toBanglaDigits } from "@/lib/banglaDate";
 import { BANGLA_FONTS, ensureCanvasFontLoaded, getFontSpec } from "@/lib/banglaFonts";
@@ -89,7 +88,6 @@ function writeLocalFallbackAds(list) {
 }
 
 export default function PhotoCardStudio({ adminEmail = "" }) {
-  const router = useRouter();
   const [cardState, setCardState] = useState(INITIAL_STATE);
   const [savedAds, setSavedAds] = useState([]);
   const [dbMode, setDbMode] = useState("checking");
@@ -475,8 +473,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   className="logout-btn"
                   onClick={async () => {
                     await signOut({ redirect: false });
-                    router.push("/login");
-                    router.refresh();
+                    window.location.assign("/login");
                   }}
                 >
                   লগআউট
