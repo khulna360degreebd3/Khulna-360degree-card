@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { signOut } from "next-auth/react";
 import { formatDateToBangla, todayIso, toBanglaDigits } from "@/lib/banglaDate";
 import { BANGLA_FONTS, ensureCanvasFontLoaded, getFontSpec } from "@/lib/banglaFonts";
 import { isFontAvailable } from "@/lib/bijoyConverter";
@@ -473,7 +474,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   type="button"
                   className="logout-btn"
                   onClick={async () => {
-                    await fetch("/api/auth/logout", { method: "POST" });
+                    await signOut({ redirect: false });
                     router.push("/login");
                     router.refresh();
                   }}

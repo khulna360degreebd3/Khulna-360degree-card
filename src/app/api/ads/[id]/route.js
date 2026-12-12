@@ -15,8 +15,8 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function DELETE(request, { params }) {
-  if (!getRequestSession(request)) {
+export async function DELETE(_request, { params }) {
+  if (!(await getRequestSession())) {
     return NextResponse.json({ error: "Unauthorized. Please log in." }, { status: 401 });
   }
   const { id: targetId } = await params;

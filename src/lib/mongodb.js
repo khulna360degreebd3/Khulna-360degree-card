@@ -7,7 +7,7 @@ import dns from "dns";
 import { promisify } from "util";
 import { MongoClient } from "mongodb";
 
-const DB_NAME = process.env.MONGODB_DB_NAME || "khulnamail_card";
+const DB_NAME = process.env.MONGODB_DB_NAME || "khulna360degree_card";
 const DATA_DIR = path.join(process.cwd(), "data");
 export const ADS_IMG_DIR = path.join(DATA_DIR, "ads");
 const ADS_JSON_PATH = path.join(DATA_DIR, "ads.json");

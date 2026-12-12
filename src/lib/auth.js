@@ -1,23 +1,16 @@
 /**
- * Server-side HMAC-SHA256 session authentication helpers for Khulna Mail Admin.
+ * NextAuth.js Credentials authentication helpers for KHULNA 360degree Admin.
  */
 import crypto from "crypto";
-import { cookies } from "next/headers";
+import { getServerSession as getNextAuthServerSession } from "next-auth";
+import CredentialsProvider from "next-auth/providers/credentials";
 
-export const SESSION_COOKIE_NAME = "km_session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
-
-function getAuthSecret() {
-  return (
-    process.env.AUTH_SECRET ||
-    `${process.env.ADMIN_EMAIL || "admin@gmail.com"}:${process.env.ADMIN_PASSWORD || "Khulna@Mail2027"}:km_fallback_secret`
-  );
-}
 
 function getExpectedCredentials() {
   return {
     email: String(process.env.ADMIN_EMAIL || "admin@gmail.com").trim().toLowerCase(),
-    password: String(process.env.ADMIN_PASSWORD || "Khulna@Mail2027"),
+    password: String(process.env.ADMIN_PASSWORD || "Khulna360degree @2027"),
   };
 }
 
@@ -35,67 +28,70 @@ export function verifyAdminCredentials(email, password) {
   return safeEqualText(normEmail, expected.email) && safeEqualText(rawPass, expected.password);
 }
 
-export function createSessionToken(email) {
-  const payload = {
-    email: String(email || "").trim().toLowerCase(),
-    role: "admin",
-    exp: Date.now() + SESSION_MAX_AGE * 1000,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", getAuthSecret())
-    .update(encoded)
-    .digest("base64url");
-  return `${encoded}.${sig}`;
-}
-
-export function verifySessionToken(token) {
-  if (!token || typeof token !== "string") return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  if (!encoded || !sig) return null;
-
-  const expectedSig = crypto
-    .createHmac("sha256", getAuthSecret())
-    .update(encoded)
-    .digest("base64url");
-
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
-    if (!parsed || !parsed.email || !parsed.exp || parsed.exp <= Date.now()) {
-      return null;
-    }
-    return {
-      email: parsed.email,
-      role: parsed.role || "admin",
-    };
-  } catch {
-    return null;
-  }
-}
+export const authOptions = {
+  secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
+  session: {
+    strategy: "jwt",
+    maxAge: SESSION_MAX_AGE,
+  },
+  pages: {
+    signIn: "/login",
+  },
+  providers: [
+    CredentialsProvider({
+      name: "Admin Login",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" },
+      },
+      async authorize(credentials) {
+        const email = credentials?.email;
+        const password = credentials?.password;
+        if (!verifyAdminCredentials(email, password)) {
+          return null;
+        }
+        const normEmail = String(email || "").trim().toLowerCase();
+        return {
+          id: "admin",
+          email: normEmail,
+          name: "Khulna 360degree Admin",
+          role: "admin",
+        };
+      },
+    }),
+  ],
+  callbacks: {
+    async jwt({ token, user }) {
+      if (user) {
+        token.email = user.email;
+        token.role = user.role || "admin";
+      }
+      return token;
+    },
+    async session({ session, token }) {
+      if (token?.email) {
+        session.user = {
+          ...(session.user || {}),
+          email: token.email,
+          role: token.role || "admin",
+        };
+      }
+      return session;
+    },
+  },
+};
 
 export async function getServerSession() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  return verifySessionToken(token);
-}
-
-export function getRequestSession(request) {
-  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  return verifySessionToken(token);
-}
-
-export function isSecureRequest(request) {
-  const proto = request.headers.get("x-forwarded-proto");
-  if (proto) {
-    return proto.split(",")[0].trim().toLowerCase() === "https";
+  const session = await getNextAuthServerSession(authOptions);
+  if (!session?.user?.email) {
+    return null;
   }
-  return Boolean(request.url && request.url.startsWith("https://"));
+  return {
+    email: session.user.email,
+    role: session.user.role || "admin",
+  };
+}
+
+export async function getRequestSession() {
+  return getServerSession();
 }

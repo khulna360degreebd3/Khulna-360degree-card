@@ -25,8 +25,8 @@ const EXT_FROM_MIME = {
   "image/webp": "webp",
 };
 
-export async function GET(request) {
-  if (!getRequestSession(request)) {
+export async function GET() {
+  if (!(await getRequestSession())) {
     return NextResponse.json({ error: "Unauthorized. Please log in." }, { status: 401 });
   }
   const ctx = await getMongoContext();
@@ -48,7 +48,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  if (!getRequestSession(request)) {
+  if (!(await getRequestSession())) {
     return NextResponse.json({ error: "Unauthorized. Please log in." }, { status: 401 });
   }
   try {
