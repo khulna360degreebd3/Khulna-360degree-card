@@ -10,7 +10,7 @@ export const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
 function getExpectedCredentials() {
   return {
     email: String(process.env.ADMIN_EMAIL || "admin@gmail.com").trim().toLowerCase(),
-    password: String(process.env.ADMIN_PASSWORD || "Khulna360degree @2027"),
+    password: String(process.env.ADMIN_PASSWORD || "Khulna360degree@2027"),
   };
 }
 
