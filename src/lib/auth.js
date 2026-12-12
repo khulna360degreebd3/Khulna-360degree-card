@@ -20,8 +20,8 @@ function normalizeEnvValue(val) {
 
 function getExpectedCredentials() {
   return {
-    email: (normalizeEnvValue(process.env.ADMIN_EMAIL) || "admin@gmail.com").toLowerCase(),
-    password: normalizeEnvValue(process.env.ADMIN_PASSWORD) || "Khulna360degree@2027",
+    email: (normalizeEnvValue(process.env.CARD_ADMIN_EMAIL) || "admin@gmail.com").toLowerCase(),
+    password: normalizeEnvValue(process.env.CARD_ADMIN_PASSWORD) || "Khulna360degree@2027",
   };
 }
 
