@@ -24,7 +24,13 @@ export default function LoginForm() {
         redirect: false,
       });
       if (!res || res.error || !res.ok) {
-        setErrorMsg("ইমেইল বা পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে আবার চেষ্টা করুন।");
+        if (res?.error === "CredentialsSignin") {
+          setErrorMsg("ইমেইল বা পাসওয়ার্ড সঠিক নয়। অনুগ্রহ করে আবার চেষ্টা করুন।");
+        } else {
+          setErrorMsg(
+            `লগইন সার্ভার কনফিগারেশনে সমস্যা হয়েছে (${res?.error || "Unknown"})।`
+          );
+        }
         setSubmitting(false);
         return;
       }

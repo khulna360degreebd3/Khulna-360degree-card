@@ -7,11 +7,32 @@ import CredentialsProvider from "next-auth/providers/credentials";
 
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
 
+function normalizeEnvValue(val) {
+  let s = String(val || "").trim();
+  if (
+    (s.startsWith('"') && s.endsWith('"')) ||
+    (s.startsWith("'") && s.endsWith("'"))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
 function getExpectedCredentials() {
   return {
-    email: String(process.env.ADMIN_EMAIL || "admin@gmail.com").trim().toLowerCase(),
-    password: String(process.env.ADMIN_PASSWORD || "Khulna360degree@2027"),
+    email: (normalizeEnvValue(process.env.ADMIN_EMAIL) || "admin@gmail.com").toLowerCase(),
+    password: normalizeEnvValue(process.env.ADMIN_PASSWORD) || "Khulna360degree@2027",
   };
+}
+
+function getAuthSecret() {
+  const explicit = normalizeEnvValue(process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET);
+  if (explicit) return explicit;
+  const expected = getExpectedCredentials();
+  return crypto
+    .createHash("sha256")
+    .update(`${expected.email}:${expected.password}:khulna360_nextauth_secret`)
+    .digest("hex");
 }
 
 function safeEqualText(a, b) {
@@ -23,13 +44,13 @@ function safeEqualText(a, b) {
 export function verifyAdminCredentials(email, password) {
   const expected = getExpectedCredentials();
   const normEmail = String(email || "").trim().toLowerCase();
-  const rawPass = String(password || "");
+  const rawPass = String(password || "").trim();
   if (!normEmail || !rawPass) return false;
   return safeEqualText(normEmail, expected.email) && safeEqualText(rawPass, expected.password);
 }
 
 export const authOptions = {
-  secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
+  secret: getAuthSecret(),
   session: {
     strategy: "jwt",
     maxAge: SESSION_MAX_AGE,
