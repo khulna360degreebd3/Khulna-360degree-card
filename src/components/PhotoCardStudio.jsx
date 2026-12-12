@@ -7,48 +7,56 @@ import { BANGLA_FONTS, ensureCanvasFontLoaded, getFontSpec } from "@/lib/banglaF
 import { isFontAvailable } from "@/lib/bijoyConverter";
 import { CARD_HEIGHT, CARD_HEIGHT_NO_AD, CARD_WIDTH, renderCard } from "@/lib/cardRenderer";
 
-const LOCAL_ADS_KEY = "khulna_mail_local_ads_v1";
+const LOCAL_ADS_KEY = "khulna_360_local_ads_v1";
 
 const SUB_SWATCHES = [
-  { color: "#111827", title: "গাঢ় কালো" },
-  { color: "#CC0000", title: "লাল" },
-  { color: "#0E7117", title: "সবুজ" },
-  { color: "#1D4ED8", title: "নীল" },
+  { color: "#FFE066", title: "হলুদ" },
+  { color: "#FFFFFF", title: "সাদা" },
+  { color: "#A5F3FC", title: "হালকা নীল" },
+  { color: "#FCA5A5", title: "হালকা গোলাপি" },
 ];
 
 const HEADLINE_SWATCHES = [
-  { color: "#0A0A0A", title: "কালো" },
-  { color: "#CC0000", title: "লাল" },
-  { color: "#013E12", title: "গাঢ় সবুজ" },
-  { color: "#1E3A8A", title: "নেভি" },
+  { color: "#FFFFFF", title: "সাদা" },
+  { color: "#FFE066", title: "হলুদ" },
+  { color: "#FEF08A", title: "হালকা হলুদ" },
+  { color: "#F8FAFC", title: "অফ-হোয়াইট" },
 ];
 
 const INITIAL_STATE = {
   mode: "news",
-  photoFitMode: "contain",
+  photoFitMode: "cover",
   zoom: 100,
   offsetX: 0,
   offsetY: 0,
   speakerName: "",
   speakerTitle: "",
   subHeadline: "",
-  subFontSize: 34,
+  subFontSize: 30,
   subFont: "Hind Siliguri",
-  subColor: "#111827",
+  subColor: "#FFE066",
   headline: "",
-  headlineFontSize: 72,
-  headlineFont: "Noto Serif Bengali",
-  headlineColor: "#0A0A0A",
+  headlineFontSize: 58,
+  headlineFont: "Hind Siliguri",
+  headlineColor: "#FFFFFF",
   twoToneEnabled: false,
-  highlightColor: "#DC2626",
-  websiteUrl: "www.khulnamail.com",
-  footerHandle: "",
-  urlFontSize: 26,
-  urlFont: "Hind Siliguri",
-  selectedAdId: "default",
+  highlightColor: "#FFE066",
+  headlineShadowEnabled: true,
+  headlineShadowColor: "#000000",
+  headlineShadowBlur: 8,
+  headlineShadowOffsetX: 0,
+  headlineShadowOffsetY: 3,
+  headlineShadowOpacity: 55,
+  websiteUrl: "Khulna360degree",
+  footerHandle: "Khulna360degree",
+  showFooterLeft: true,
+  showFooterRight: true,
+  urlFontSize: 36,
+  urlFont: "Noto Serif Bengali",
+  selectedAdId: "none",
   dateValue: "",
   autoBanglaDate: true,
-  showWeekday: true,
+  showWeekday: false,
   customDateText: "",
   dateFont: "Noto Serif Bengali",
 };
@@ -103,8 +111,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   });
 
   const assetsRef = useRef({
-    templateHeader: null,
-    templateBottomBanner: null,
+    brandLogo: null,
+    redNewsBg: null,
     photoImg: null,
     customAdImg: null,
   });
@@ -127,13 +135,13 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     setCardState((prev) => ({ ...prev, dateValue: prev.dateValue || todayIso() }));
 
     async function bootstrap() {
-      const [templateHeader, templateBottomBanner] = await Promise.all([
-        loadAsset("/assets/template-header.png"),
-        loadAsset("/assets/default-rupsha-banner-1080x120.png"),
+      const [brandLogo, redNewsBg] = await Promise.all([
+        loadAsset("/assets/khulna360-logo.png"),
+        loadAsset("/assets/red-news-bg.jpg"),
       ]);
       if (!active) return;
-      assetsRef.current.templateHeader = templateHeader;
-      assetsRef.current.templateBottomBanner = templateBottomBanner;
+      assetsRef.current.brandLogo = brandLogo;
+      assetsRef.current.redNewsBg = redNewsBg;
       setAssetsVersion((v) => v + 1);
 
       try {
@@ -258,7 +266,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           assetsRef.current.photoImg = img;
           setCardState((prev) => ({
             ...prev,
-            photoFitMode: "contain",
+            photoFitMode: prev.photoFitMode || "cover",
             zoom: 100,
             offsetX: 0,
             offsetY: 0,
@@ -274,9 +282,9 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
 
   const selectAd = useCallback(
     (adId, adsList = savedAds) => {
-      if (adId === "default" || adId === "none") {
+      if (adId === "none") {
         assetsRef.current.customAdImg = null;
-        updateField({ selectedAdId: adId });
+        updateField({ selectedAdId: "none" });
         return;
       }
       const found = adsList.find((item) => item.id === adId);
@@ -362,8 +370,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const handleModeSwitch = (mode) => {
     setCardState((prev) => {
       let nextFontSize = prev.headlineFontSize;
-      if (mode === "quote" && prev.headlineFontSize === 72) nextFontSize = 54;
-      if (mode === "news" && prev.headlineFontSize === 54) nextFontSize = 72;
+      if (mode === "quote" && prev.headlineFontSize === 58) nextFontSize = 48;
+      if (mode === "news" && prev.headlineFontSize === 48) nextFontSize = 58;
       return { ...prev, mode, headlineFontSize: nextFontSize };
     });
   };
@@ -389,7 +397,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         String(now.getSeconds()).padStart(2, "0"),
       ].join("");
       a.href = url;
-      a.download = `khulna-mail-${cardState.mode}-${stamp}.png`;
+      a.download = `khulna-360degree-${cardState.mode}-${stamp}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -450,8 +458,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           <header className="studio-header">
             <div className="studio-logo-box">
               <img
-                src="/assets/sidebar-logo.png?v=2"
-                alt="খুলনা মেইল"
+                src="/assets/sidebar-logo.png?v=3"
+                alt="KHULNA 360degree"
                 className="studio-logo-img"
               />
             </div>
@@ -688,7 +696,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   checked={cardState.twoToneEnabled}
                   onChange={(e) => updateField({ twoToneEnabled: e.target.checked })}
                 />
-                <span>২য় লাইন লাল হাইলাইট</span>
+                <span>২য় লাইন হাইলাইট</span>
               </label>
               <div className="highlight-color-wrap">
                 <span>হাইলাইট রং:</span>
@@ -699,6 +707,91 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   onChange={(e) => updateField({ highlightColor: e.target.value })}
                 />
               </div>
+            </div>
+
+            <div className="subcard">
+              <div className="highlight-row" style={{ padding: 0, background: "transparent", border: "none" }}>
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={cardState.headlineShadowEnabled}
+                    onChange={(e) => updateField({ headlineShadowEnabled: e.target.checked })}
+                  />
+                  <span>শিরোনামে শ্যাডো (Text Shadow)</span>
+                </label>
+                <div className="highlight-color-wrap">
+                  <span>শ্যাডো রং:</span>
+                  <input
+                    type="color"
+                    className="mini-color-picker"
+                    value={cardState.headlineShadowColor}
+                    disabled={!cardState.headlineShadowEnabled}
+                    onChange={(e) => updateField({ headlineShadowColor: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {cardState.headlineShadowEnabled && (
+                <>
+                  <div className="two-col">
+                    <div className="slider-row">
+                      <div className="slider-header">
+                        <span>ব্লার (Blur)</span>
+                        <span className="slider-value">{cardState.headlineShadowBlur}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={30}
+                        value={cardState.headlineShadowBlur}
+                        onChange={(e) => updateField({ headlineShadowBlur: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="slider-row">
+                      <div className="slider-header">
+                        <span>গাঢ়ত্ব (Opacity)</span>
+                        <span className="slider-value">{cardState.headlineShadowOpacity}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        value={cardState.headlineShadowOpacity}
+                        onChange={(e) => updateField({ headlineShadowOpacity: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="two-col">
+                    <div className="slider-row">
+                      <div className="slider-header">
+                        <span>ডানে-বামে (X)</span>
+                        <span className="slider-value">{cardState.headlineShadowOffsetX}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-15}
+                        max={15}
+                        value={cardState.headlineShadowOffsetX}
+                        onChange={(e) => updateField({ headlineShadowOffsetX: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="slider-row">
+                      <div className="slider-header">
+                        <span>উপরে-নিচে (Y)</span>
+                        <span className="slider-value">{cardState.headlineShadowOffsetY}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-15}
+                        max={20}
+                        value={cardState.headlineShadowOffsetY}
+                        onChange={(e) => updateField({ headlineShadowOffsetY: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </section>
 
@@ -846,38 +939,56 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
 
             <div className="two-col">
               <div className="field-group">
-                <label className="field-label" htmlFor="websiteUrlInput">ওয়েবসাইট এড্রেস</label>
+                <label className="checkbox-label" htmlFor="showFooterLeftToggle">
+                  <input
+                    id="showFooterLeftToggle"
+                    type="checkbox"
+                    checked={cardState.showFooterLeft}
+                    onChange={(e) => updateField({ showFooterLeft: e.target.checked })}
+                  />
+                  <span>বাম পাশ (Web / Facebook)</span>
+                </label>
                 <input
                   id="websiteUrlInput"
                   type="text"
                   className="text-input"
                   value={cardState.websiteUrl}
+                  disabled={!cardState.showFooterLeft}
                   onChange={(e) => updateField({ websiteUrl: e.target.value })}
-                  placeholder="www.khulnamail.com"
+                  placeholder="Khulna360degree"
                 />
               </div>
               <div className="field-group">
-                <label className="field-label" htmlFor="footerHandleInput">ফুটার হ্যান্ডেল</label>
+                <label className="checkbox-label" htmlFor="showFooterRightToggle">
+                  <input
+                    id="showFooterRightToggle"
+                    type="checkbox"
+                    checked={cardState.showFooterRight}
+                    onChange={(e) => updateField({ showFooterRight: e.target.checked })}
+                  />
+                  <span>ডান পাশ (YouTube)</span>
+                </label>
                 <input
                   id="footerHandleInput"
                   type="text"
                   className="text-input"
                   value={cardState.footerHandle}
+                  disabled={!cardState.showFooterRight}
                   onChange={(e) => updateField({ footerHandle: e.target.value })}
-                  placeholder="যেমন: /khulnamail"
+                  placeholder="Khulna360degree"
                 />
               </div>
             </div>
 
             <div className="slider-row">
               <div className="slider-header">
-                <span>ইউআরএল ফন্ট সাইজ (URL Font Size)</span>
+                <span>ফুটার টেক্সট ফন্ট সাইজ</span>
                 <span className="slider-value">{cardState.urlFontSize}px</span>
               </div>
               <input
                 type="range"
-                min={16}
-                max={36}
+                min={18}
+                max={44}
                 value={cardState.urlFontSize}
                 onChange={(e) => updateField({ urlFontSize: Number(e.target.value) })}
               />
@@ -903,15 +1014,11 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
               <label className="field-label">{adLabelText}</label>
               <div className="ad-grid">
                 <div
-                  className={`ad-card${cardState.selectedAdId === "default" ? " active" : ""}`}
-                  onClick={() => selectAd("default")}
+                  className={`ad-card${cardState.selectedAdId === "none" ? " active" : ""}`}
+                  onClick={() => selectAd("none")}
                 >
-                  <img
-                    className="ad-thumb"
-                    src="/assets/default-rupsha-banner-1080x120.png"
-                    alt="ডিফল্ট রূপসা ব্রিজ ব্যানার (1080×120)"
-                  />
-                  <div className="ad-label">ডিফল্ট রূপসা ব্রিজ (1080×120)</div>
+                  <div className="ad-none-preview">বিজ্ঞাপন ছাড়া</div>
+                  <div className="ad-label">বিজ্ঞাপন ছাড়া — 1080×1080</div>
                 </div>
 
                 {savedAds.map((ad) => (
@@ -940,14 +1047,6 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                     <div className="ad-label">{ad.name}</div>
                   </div>
                 ))}
-
-                <div
-                  className={`ad-card${cardState.selectedAdId === "none" ? " active" : ""}`}
-                  onClick={() => selectAd("none")}
-                >
-                  <div className="ad-none-preview">ব্যানার ছাড়া</div>
-                  <div className="ad-label">বিজ্ঞাপন বন্ধ রাখুন</div>
-                </div>
 
                 <button
                   type="button"

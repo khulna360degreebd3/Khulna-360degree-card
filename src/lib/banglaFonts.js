@@ -1,5 +1,5 @@
 /**
- * Unified Bengali Font Registry for Khulna Mail Photo Card Studio.
+ * Unified Bengali Font Registry for Khulna 360degree Photo Card Studio.
  * Combines 10 verified Google Fonts Bengali families (CORS-safe for Canvas PNG export),
  * 4 popular Bangladeshi newsroom system fonts, and SutonnyMJ (ANSI/Bijoy).
  */
@@ -207,8 +207,8 @@ export async function ensureCanvasFontLoaded(fontKey, weight) {
   const w = weight || spec.headlineWeight || 700;
   try {
     await Promise.all([
-      document.fonts.load(`${w} 48px "${spec.id}"`, "খুলনা মেইল ০১২৩৪৫৬৭৮৯"),
-      document.fonts.load(`400 32px "${spec.id}"`, "খুলনা মেইল ০১২৩৪৫৬৭৮৯"),
+      document.fonts.load(`${w} 48px "${spec.id}"`, "খুলনা ৩৬০ ডিগ্রি ০১২৩৪৫৬৭৮৯"),
+      document.fonts.load(`400 32px "${spec.id}"`, "খুলনা ৩৬০ ডিগ্রি ০১২৩৪৫৬৭৮৯"),
     ]);
   } catch {
     // ignore load error and fall back gracefully
