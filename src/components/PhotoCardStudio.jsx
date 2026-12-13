@@ -61,9 +61,11 @@ const INITIAL_STATE = {
   headlineShadowOpacity: 55,
   websiteUrl: "Khulna360degree",
   footerHandle: "Khulna360degree",
+  footerCta: "বিস্তারিত কমেন্টে",
   showFooterLeft: true,
+  showFooterCenter: true,
   showFooterRight: true,
-  urlFontSize: 36,
+  urlFontSize: 30,
   urlFont: "Noto Serif Bengali",
   selectedAdId: "none",
   dateValue: "",
@@ -1141,7 +1143,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                     checked={cardState.showFooterLeft}
                     onChange={(e) => updateField({ showFooterLeft: e.target.checked })}
                   />
-                  <span>বাম পাশ (Web / Facebook)</span>
+                  <span>বাম পাশ (Facebook)</span>
                 </label>
                 <input
                   id="websiteUrlInput"
@@ -1173,6 +1175,27 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   placeholder="Khulna360degree"
                 />
               </div>
+            </div>
+
+            <div className="field-group">
+              <label className="checkbox-label" htmlFor="showFooterCenterToggle">
+                <input
+                  id="showFooterCenterToggle"
+                  type="checkbox"
+                  checked={cardState.showFooterCenter}
+                  onChange={(e) => updateField({ showFooterCenter: e.target.checked })}
+                />
+                <span>মাঝের টেক্সট (বিস্তারিত কমেন্টে)</span>
+              </label>
+              <input
+                id="footerCtaInput"
+                type="text"
+                className="text-input"
+                value={cardState.footerCta}
+                disabled={!cardState.showFooterCenter}
+                onChange={(e) => updateField({ footerCta: e.target.value })}
+                placeholder="বিস্তারিত কমেন্টে"
+              />
             </div>
 
             <div className="slider-row">

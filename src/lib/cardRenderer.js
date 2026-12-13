@@ -336,40 +336,28 @@ function drawRedNewsBackground(ctx, topY, height, bgImg) {
   ctx.restore();
 }
 
-function drawGreenGlobeBadge(ctx, cx, cy, r) {
+function drawFooterDartArrow(ctx, x, cy, direction, color) {
   ctx.save();
-  ctx.fillStyle = "#0A7B3E";
+  ctx.fillStyle = color;
+
+  const w = 48;
+  const halfH = 11;
+  const notch = 11;
+
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  if (direction === "left") {
+    ctx.moveTo(x, cy);
+    ctx.lineTo(x + w, cy - halfH);
+    ctx.lineTo(x + w - notch, cy);
+    ctx.lineTo(x + w, cy + halfH);
+  } else {
+    ctx.moveTo(x + w, cy);
+    ctx.lineTo(x, cy - halfH);
+    ctx.lineTo(x + notch, cy);
+    ctx.lineTo(x, cy + halfH);
+  }
+  ctx.closePath();
   ctx.fill();
-
-  ctx.strokeStyle = "#FFFFFF";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r - 5.5, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const gr = r * 0.48;
-  ctx.strokeStyle = "#FFFFFF";
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.arc(cx, cy, gr, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, gr * 0.48, gr, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - gr);
-  ctx.lineTo(cx, cy + gr);
-  ctx.moveTo(cx - gr, cy);
-  ctx.lineTo(cx + gr, cy);
-  ctx.moveTo(cx - gr * 0.85, cy - gr * 0.44);
-  ctx.lineTo(cx + gr * 0.85, cy - gr * 0.44);
-  ctx.moveTo(cx - gr * 0.85, cy + gr * 0.44);
-  ctx.lineTo(cx + gr * 0.85, cy + gr * 0.44);
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -424,7 +412,7 @@ function drawRedYouTubeBadge(ctx, cx, cy, r) {
 }
 
 function resolveFooterTextStyle(rawText, state, sutonnyInstalled) {
-  const size = Math.max(18, Math.min(44, Number(state.urlFontSize) || 36));
+  const size = Math.max(18, Math.min(44, Number(state.urlFontSize) || 30));
   const useDefaultSerif = !state.urlFont || state.urlFont === "Noto Serif Bengali";
   if (useDefaultSerif) {
     return {
@@ -441,25 +429,25 @@ function resolveFooterTextStyle(rawText, state, sutonnyInstalled) {
 
 function drawFooter(ctx, state, sutonnyInstalled, baseHeight) {
   const showLeft = state.showFooterLeft !== false;
+  const showCenter = state.showFooterCenter !== false;
   const showRight = state.showFooterRight !== false;
-  if (!showLeft && !showRight) return;
+  if (!showLeft && !showCenter && !showRight) return;
 
   const barX = 18;
   const barW = CARD_WIDTH - 36;
   const barH = 68;
   const barY = baseHeight - barH - 16;
   const cy = barY + barH / 2;
-  const badgeR = 27;
+  const badgeR = 25;
 
   ctx.save();
   // Inset translucent cream/off-white rectangular bar over the red globe/radar background
   ctx.fillStyle = "rgba(246, 240, 236, 0.80)";
   ctx.fillRect(barX, barY, barW, barH);
 
-  // 1. Left group: Green Globe badge + Blue Facebook badge + Name
+  // 1. Left group: Blue Facebook badge + Name
   if (showLeft) {
-    drawGreenGlobeBadge(ctx, barX + 38, cy, badgeR);
-    drawBlueFacebookBadge(ctx, barX + 100, cy, badgeR);
+    drawBlueFacebookBadge(ctx, barX + 36, cy, badgeR);
 
     const leftTextRaw = String(state.websiteUrl || "").trim() || "Khulna360degree";
     const leftStyle = resolveFooterTextStyle(leftTextRaw, state, sutonnyInstalled);
@@ -467,24 +455,49 @@ function drawFooter(ctx, state, sutonnyInstalled, baseHeight) {
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.font = leftStyle.font;
-    ctx.fillText(leftStyle.text, barX + 138, cy + 2, 460);
+    ctx.fillText(leftStyle.text, barX + 70, cy + 2, 235);
   }
 
-  // 2. Right group: Red YouTube badge + Name (right-anchored inside bar)
+  // 2. Center group: Long shaft-free dart arrows flanking clean CTA text centered in the bar
+  if (showCenter) {
+    const ctaRaw =
+      state.footerCta !== undefined && state.footerCta !== null
+        ? String(state.footerCta).trim()
+        : "বিস্তারিত কমেন্টে";
+    if (ctaRaw) {
+      const useBanglaSans = !state.urlFont || state.urlFont === "Noto Serif Bengali";
+      const ctaInfo = useBanglaSans
+        ? { text: ctaRaw, fontFamily: '"Hind Siliguri", "Noto Sans Bengali", sans-serif' }
+        : resolveFontAndText(ctaRaw, state.urlFont, sutonnyInstalled);
+      ctx.font = `700 28px ${ctaInfo.fontFamily}`;
+      const textW = Math.min(250, ctx.measureText(ctaInfo.text).width);
+      const centerX = CARD_WIDTH / 2;
+
+      ctx.fillStyle = "#111111";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ctaInfo.text, centerX, cy + 3, 250);
+
+      drawFooterDartArrow(ctx, centerX - textW / 2 - 14 - 48, cy, "left", "#C80008");
+      drawFooterDartArrow(ctx, centerX + textW / 2 + 14, cy, "right", "#C80008");
+    }
+  }
+
+  // 3. Right group: Red YouTube badge + Name (right-anchored inside bar)
   if (showRight) {
     const rightTextRaw = String(state.footerHandle || "").trim() || "Khulna360degree";
     const rightStyle = resolveFooterTextStyle(rightTextRaw, state, sutonnyInstalled);
     ctx.font = rightStyle.font;
-    const textW = Math.min(340, ctx.measureText(rightStyle.text).width);
-    const rightEdge = barX + barW - 24;
+    const textW = Math.min(235, ctx.measureText(rightStyle.text).width);
+    const rightEdge = barX + barW - 18;
     const textX = rightEdge - textW;
-    const ytCx = textX - 12 - badgeR;
+    const ytCx = textX - 10 - badgeR;
 
     drawRedYouTubeBadge(ctx, ytCx, cy, badgeR);
     ctx.fillStyle = "#000000";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(rightStyle.text, textX, cy + 2, 340);
+    ctx.fillText(rightStyle.text, textX, cy + 2, 235);
   }
   ctx.restore();
 }
@@ -671,7 +684,10 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled) {
   drawRedNewsBackground(ctx, panelTop, panelH, assets.redNewsBg);
 
   // 3. Editorial Text Zone (y = 702..980 above footer bar at y = 996)
-  const hasFooter = state.showFooterLeft !== false || state.showFooterRight !== false;
+  const hasFooter =
+    state.showFooterLeft !== false ||
+    state.showFooterCenter !== false ||
+    state.showFooterRight !== false;
   let zoneTop = 702;
   const zoneBottom = hasFooter ? 980 : 1054;
 
@@ -776,7 +792,10 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   drawRedNewsBackground(ctx, 0, CARD_HEIGHT_NO_AD, assets.redNewsBg);
 
   // Subtle frosted decorative inner frame
-  const hasFooter = state.showFooterLeft !== false || state.showFooterRight !== false;
+  const hasFooter =
+    state.showFooterLeft !== false ||
+    state.showFooterCenter !== false ||
+    state.showFooterRight !== false;
   const panelX = 34;
   const panelY = 148;
   const panelW = CARD_WIDTH - 68;
