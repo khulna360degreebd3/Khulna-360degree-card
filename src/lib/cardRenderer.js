@@ -523,7 +523,7 @@ function drawEmptyPhotoPlaceholder(ctx, boxX, boxY, boxW, boxH) {
   ctx.restore();
 }
 
-function drawCoverImage(ctx, img, boxX, boxY, boxW, boxH, zoomPct, offsetX, offsetY, fitMode = "cover") {
+function drawCoverImage(ctx, img, boxX, boxY, boxW, boxH, zoomPct, offsetX, offsetY, fitMode = "cover", flipX = false) {
   if (!img || !img.complete || img.naturalWidth === 0) {
     drawEmptyPhotoPlaceholder(ctx, boxX, boxY, boxW, boxH);
     return;
@@ -531,7 +531,23 @@ function drawCoverImage(ctx, img, boxX, boxY, boxW, boxH, zoomPct, offsetX, offs
   const iw = img.naturalWidth;
   const ih = img.naturalHeight;
 
-  if (fitMode === "contain") {
+  const baseScale =
+    fitMode === "cover"
+      ? Math.max(boxW / iw, boxH / ih)
+      : Math.min(boxW / iw, boxH / ih);
+  const scale = baseScale * (zoomPct / 100);
+  const drawW = iw * scale;
+  const drawH = ih * scale;
+  const dx = boxX + (boxW - drawW) / 2 + offsetX;
+  const dy = boxY + (boxH - drawH) / 2 + offsetY;
+
+  const leavesGap =
+    dx > boxX ||
+    dy > boxY ||
+    dx + drawW < boxX + boxW ||
+    dy + drawH < boxY + boxH;
+
+  if (fitMode === "contain" || leavesGap) {
     const pad = 30;
     const bgScale = Math.max((boxW + pad * 2) / iw, (boxH + pad * 2) / ih);
     const bgW = iw * bgScale;
@@ -548,16 +564,47 @@ function drawCoverImage(ctx, img, boxX, boxY, boxW, boxH, zoomPct, offsetX, offs
     ctx.fillRect(boxX, boxY, boxW, boxH);
   }
 
-  const baseScale =
-    fitMode === "cover"
-      ? Math.max(boxW / iw, boxH / ih)
-      : Math.min(boxW / iw, boxH / ih);
-  const scale = baseScale * (zoomPct / 100);
-  const drawW = iw * scale;
-  const drawH = ih * scale;
-  const dx = boxX + (boxW - drawW) / 2 + offsetX;
-  const dy = boxY + (boxH - drawH) / 2 + offsetY;
-  ctx.drawImage(img, dx, dy, drawW, drawH);
+  ctx.save();
+  if (flipX) {
+    ctx.translate(dx + drawW / 2, dy + drawH / 2);
+    ctx.scale(-1, 1);
+    ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  } else {
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+  }
+  ctx.restore();
+}
+
+function drawPhotoDragGuide(ctx, boxX, boxY, boxW, boxH, isCircle = false) {
+  ctx.save();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.lineWidth = 1.5;
+
+  if (isCircle) {
+    const cx = boxX + boxW / 2;
+    const cy = boxY + boxH / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, boxY + 12);
+    ctx.lineTo(cx, boxY + boxH - 12);
+    ctx.moveTo(boxX + 12, cy);
+    ctx.lineTo(boxX + boxW - 12, cy);
+    ctx.stroke();
+  } else {
+    for (let i = 1; i <= 2; i++) {
+      const gx = boxX + (boxW * i) / 3;
+      const gy = boxY + (boxH * i) / 3;
+      ctx.beginPath();
+      ctx.moveTo(gx, boxY);
+      ctx.lineTo(gx, boxY + boxH);
+      ctx.moveTo(boxX, gy);
+      ctx.lineTo(boxX + boxW, gy);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(99, 102, 241, 0.85)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(boxX + 1.5, boxY + 1.5, boxW - 3, boxH - 3);
+  }
+  ctx.restore();
 }
 
 function drawCustomAdBanner(ctx, state, assets) {
@@ -606,8 +653,12 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled) {
     state.zoom,
     state.offsetX,
     state.offsetY,
-    state.photoFitMode || "cover"
+    state.photoFitMode || "cover",
+    Boolean(state.photoFlipX)
   );
+  if (state.isDraggingPhoto === true) {
+    drawPhotoDragGuide(ctx, photoX, photoY, photoW, photoH, false);
+  }
   ctx.restore();
 
   // Overlays on top of the photo: top-left KHULNA 360degree logo & top-right silver-grey date ribbon
@@ -794,8 +845,12 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
     state.zoom,
     state.offsetX,
     state.offsetY,
-    state.photoFitMode || "cover"
+    state.photoFitMode || "cover",
+    Boolean(state.photoFlipX)
   );
+  if (state.isDraggingPhoto === true) {
+    drawPhotoDragGuide(ctx, avatarCx - avatarR, avatarCy - avatarR, avatarR * 2, avatarR * 2, true);
+  }
   ctx.restore();
 
   const speakerName = String(state.speakerName || "").trim();

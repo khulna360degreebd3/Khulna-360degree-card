@@ -8,6 +8,17 @@ import { isFontAvailable } from "@/lib/bijoyConverter";
 import { CARD_HEIGHT, CARD_HEIGHT_NO_AD, CARD_WIDTH, renderCard } from "@/lib/cardRenderer";
 
 const LOCAL_ADS_KEY = "khulna_360_local_ads_v1";
+const PAN_LIMIT = 900;
+const ZOOM_MIN = 50;
+const ZOOM_MAX = 300;
+
+function clampPan(val) {
+  return Math.max(-PAN_LIMIT, Math.min(PAN_LIMIT, Math.round(val)));
+}
+
+function clampZoom(val) {
+  return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(val)));
+}
 
 const SUB_SWATCHES = [
   { color: "#FFE066", title: "হলুদ" },
@@ -26,6 +37,7 @@ const HEADLINE_SWATCHES = [
 const INITIAL_STATE = {
   mode: "news",
   photoFitMode: "cover",
+  photoFlipX: false,
   zoom: 100,
   offsetX: 0,
   offsetY: 0,
@@ -94,6 +106,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const [sutonnyInstalled, setSutonnyInstalled] = useState(false);
   const [usedSutonnyFallback, setUsedSutonnyFallback] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const [assetsVersion, setAssetsVersion] = useState(0);
 
@@ -101,10 +114,21 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const photoInputRef = useRef(null);
   const adUploadInputRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const activePointersRef = useRef(new Map());
+  const latestTransformRef = useRef({ zoom: 100, offsetX: 0, offsetY: 0 });
   const panStateRef = useRef({
     dragging: false,
     startX: 0,
     startY: 0,
+    origX: 0,
+    origY: 0,
+  });
+  const pinchStateRef = useRef({
+    active: false,
+    startDist: 0,
+    origZoom: 100,
+    midX: 0,
+    midY: 0,
     origX: 0,
     origY: 0,
   });
@@ -215,6 +239,15 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     };
   }, [cardState.subFont, cardState.headlineFont, cardState.urlFont, cardState.dateFont]);
 
+  // Keep latest transform values synced for multi-touch transitions
+  useEffect(() => {
+    latestTransformRef.current = {
+      zoom: cardState.zoom,
+      offsetX: cardState.offsetX,
+      offsetY: cardState.offsetY,
+    };
+  }, [cardState.zoom, cardState.offsetX, cardState.offsetY]);
+
   // Render canvas whenever state or assets change
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -231,12 +264,30 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
 
     const result = renderCard(
       canvas,
-      { ...cardState, dateLine1, dateLine2 },
+      { ...cardState, dateLine1, dateLine2, isDraggingPhoto },
       assetsRef.current,
       sutonnyInstalled
     );
     setUsedSutonnyFallback(Boolean(result?.usedSutonnyFallback));
-  }, [cardState, sutonnyInstalled, assetsVersion]);
+  }, [cardState, isDraggingPhoto, sutonnyInstalled, assetsVersion]);
+
+  // Non-passive wheel listener for smooth zoom over canvas without page scroll
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 6 : -6;
+      setCardState((prev) => ({
+        ...prev,
+        zoom: clampZoom(prev.zoom + delta),
+      }));
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener("wheel", onWheel);
+    };
+  }, []);
 
   const readValidatedImageFile = useCallback(
     (file, onDataUrl) => {
@@ -266,6 +317,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           setCardState((prev) => ({
             ...prev,
             photoFitMode: prev.photoFitMode || "cover",
+            photoFlipX: false,
             zoom: 100,
             offsetX: 0,
             offsetY: 0,
@@ -405,42 +457,130 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     }, "image/png");
   };
 
+  const nudgePhoto = useCallback((dx, dy) => {
+    setCardState((prev) => ({
+      ...prev,
+      offsetX: clampPan(prev.offsetX + dx),
+      offsetY: clampPan(prev.offsetY + dy),
+    }));
+  }, []);
+
   const handleCanvasPointerDown = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    panStateRef.current = {
-      dragging: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: cardState.offsetX,
-      origY: cardState.offsetY,
-    };
-    canvas.setPointerCapture(e.pointerId);
+    canvas.focus({ preventScroll: true });
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture is unsupported
+    }
+
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pts = Array.from(activePointersRef.current.values());
+
+    if (pts.length === 1) {
+      pinchStateRef.current.active = false;
+      panStateRef.current = {
+        dragging: true,
+        startX: pts[0].x,
+        startY: pts[0].y,
+        origX: latestTransformRef.current.offsetX,
+        origY: latestTransformRef.current.offsetY,
+      };
+      setIsDraggingPhoto(true);
+    } else if (pts.length >= 2) {
+      panStateRef.current.dragging = false;
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchStateRef.current = {
+        active: true,
+        startDist: Math.max(10, dist),
+        origZoom: latestTransformRef.current.zoom,
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2,
+        origX: latestTransformRef.current.offsetX,
+        origY: latestTransformRef.current.offsetY,
+      };
+      setIsDraggingPhoto(true);
+    }
   };
 
   const handleCanvasPointerMove = (e) => {
-    if (!panStateRef.current.dragging || !canvasRef.current) return;
-    const rect = canvasRef.current.getBoundingClientRect();
+    const canvas = canvasRef.current;
+    if (!canvas || !activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pts = Array.from(activePointersRef.current.values());
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width) return;
     const scale = CARD_WIDTH / rect.width;
-    const dx = Math.round((e.clientX - panStateRef.current.startX) * scale);
-    const dy = Math.round((e.clientY - panStateRef.current.startY) * scale);
-    updateField({
-      offsetX: Math.max(-450, Math.min(450, panStateRef.current.origX + dx)),
-      offsetY: Math.max(-450, Math.min(450, panStateRef.current.origY + dy)),
-    });
+
+    if (pts.length >= 2 && pinchStateRef.current.active) {
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const ratio = dist / pinchStateRef.current.startDist;
+      const dx = (midX - pinchStateRef.current.midX) * scale;
+      const dy = (midY - pinchStateRef.current.midY) * scale;
+      updateField({
+        zoom: clampZoom(pinchStateRef.current.origZoom * ratio),
+        offsetX: clampPan(pinchStateRef.current.origX + dx),
+        offsetY: clampPan(pinchStateRef.current.origY + dy),
+      });
+      return;
+    }
+
+    if (pts.length === 1 && panStateRef.current.dragging) {
+      const dx = (pts[0].x - panStateRef.current.startX) * scale;
+      const dy = (pts[0].y - panStateRef.current.startY) * scale;
+      updateField({
+        offsetX: clampPan(panStateRef.current.origX + dx),
+        offsetY: clampPan(panStateRef.current.origY + dy),
+      });
+    }
   };
 
-  const handleCanvasPointerEnd = () => {
-    panStateRef.current.dragging = false;
+  const handleCanvasPointerEnd = (e) => {
+    activePointersRef.current.delete(e.pointerId);
+    const pts = Array.from(activePointersRef.current.values());
+    if (pts.length === 1) {
+      pinchStateRef.current.active = false;
+      panStateRef.current = {
+        dragging: true,
+        startX: pts[0].x,
+        startY: pts[0].y,
+        origX: latestTransformRef.current.offsetX,
+        origY: latestTransformRef.current.offsetY,
+      };
+    } else if (pts.length === 0) {
+      panStateRef.current.dragging = false;
+      pinchStateRef.current.active = false;
+      setIsDraggingPhoto(false);
+    }
   };
 
-  const handleCanvasWheel = (e) => {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 5 : -5;
-    setCardState((prev) => ({
-      ...prev,
-      zoom: Math.max(50, Math.min(250, prev.zoom + delta)),
-    }));
+  const handleCanvasKeyDown = (e) => {
+    const step = e.shiftKey ? 36 : 12;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      nudgePhoto(-step, 0);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      nudgePhoto(step, 0);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      nudgePhoto(0, -step);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      nudgePhoto(0, step);
+    } else if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      setCardState((prev) => ({ ...prev, zoom: clampZoom(prev.zoom + 6) }));
+    } else if (e.key === "-") {
+      e.preventDefault();
+      setCardState((prev) => ({ ...prev, zoom: clampZoom(prev.zoom - 6) }));
+    } else if (e.key === "0") {
+      e.preventDefault();
+      updateField({ zoom: 100, offsetX: 0, offsetY: 0, photoFlipX: false });
+    }
   };
 
   const headlineLength = cardState.headline.replace(/\*/g, "").length;
@@ -864,43 +1004,93 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 </div>
                 <input
                   type="range"
-                  min={50}
-                  max={250}
+                  min={ZOOM_MIN}
+                  max={ZOOM_MAX}
                   value={cardState.zoom}
-                  onChange={(e) => updateField({ zoom: Number(e.target.value) })}
+                  onChange={(e) => updateField({ zoom: clampZoom(Number(e.target.value)) })}
                 />
               </div>
 
               <div className="two-col">
                 <div className="slider-row">
                   <div className="slider-header">
-                    <span>Horizontal (X)</span>
+                    <span>ডানে-বামে (X)</span>
                     <span className="slider-value">{cardState.offsetX}px</span>
                   </div>
                   <input
                     type="range"
-                    min={-450}
-                    max={450}
+                    min={-PAN_LIMIT}
+                    max={PAN_LIMIT}
                     value={cardState.offsetX}
-                    onChange={(e) => updateField({ offsetX: Number(e.target.value) })}
+                    onChange={(e) => updateField({ offsetX: clampPan(Number(e.target.value)) })}
                   />
                 </div>
                 <div className="slider-row">
                   <div className="slider-header">
-                    <span>Vertical (Y)</span>
+                    <span>উপরে-নিচে (Y)</span>
                     <span className="slider-value">{cardState.offsetY}px</span>
                   </div>
                   <input
                     type="range"
-                    min={-450}
-                    max={450}
+                    min={-PAN_LIMIT}
+                    max={PAN_LIMIT}
                     value={cardState.offsetY}
-                    onChange={(e) => updateField({ offsetY: Number(e.target.value) })}
+                    onChange={(e) => updateField({ offsetY: clampPan(Number(e.target.value)) })}
                   />
                 </div>
               </div>
 
-              <div className="three-col action-btns">
+              <div className="nudge-pad-wrap">
+                <span className="field-label">দিক নির্দেশনা বাটন (ছবি সরান)</span>
+                <div className="nudge-grid">
+                  <div />
+                  <button
+                    type="button"
+                    className="nudge-btn"
+                    title="উপরে সরান"
+                    onClick={() => nudgePhoto(0, -18)}
+                  >
+                    ▲
+                  </button>
+                  <div />
+                  <button
+                    type="button"
+                    className="nudge-btn"
+                    title="বামে সরান"
+                    onClick={() => nudgePhoto(-18, 0)}
+                  >
+                    ◀
+                  </button>
+                  <button
+                    type="button"
+                    className="nudge-btn nudge-center"
+                    title="মাঝে আনুন"
+                    onClick={() => updateField({ offsetX: 0, offsetY: 0 })}
+                  >
+                    মাঝে
+                  </button>
+                  <button
+                    type="button"
+                    className="nudge-btn"
+                    title="ডানে সরান"
+                    onClick={() => nudgePhoto(18, 0)}
+                  >
+                    ▶
+                  </button>
+                  <div />
+                  <button
+                    type="button"
+                    className="nudge-btn"
+                    title="নিচে সরান"
+                    onClick={() => nudgePhoto(0, 18)}
+                  >
+                    ▼
+                  </button>
+                  <div />
+                </div>
+              </div>
+
+              <div className="four-col action-btns">
                 <button
                   type="button"
                   className={`btn-secondary${cardState.photoFitMode === "contain" ? " active" : ""}`}
@@ -917,8 +1107,15 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 </button>
                 <button
                   type="button"
+                  className={`btn-secondary${cardState.photoFlipX ? " active" : ""}`}
+                  onClick={() => updateField({ photoFlipX: !cardState.photoFlipX })}
+                >
+                  উল্টান
+                </button>
+                <button
+                  type="button"
                   className="btn-secondary"
-                  onClick={() => updateField({ zoom: 100, offsetX: 0, offsetY: 0 })}
+                  onClick={() => updateField({ zoom: 100, offsetX: 0, offsetY: 0, photoFlipX: false })}
                 >
                   রিসেট
                 </button>
@@ -1159,13 +1356,14 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
               লাইভ প্রিভিউ ({toBanglaDigits(CARD_WIDTH)} × {toBanglaDigits(activeHeight)} px)
             </span>
           </div>
-          <div className="preview-tip">ছবি সরাতে কার্ডের ছবির ওপর ড্র্যাগ করুন বা হুইল দিয়ে জুম করুন</div>
+          <div className="preview-tip">ছবি সরাতে ছবির ওপর মাউস বা আঙুল দিয়ে ড্র্যাগ করুন, স্ক্রল করে জুম করুন বা অ্যারো বাটন ব্যবহার করুন</div>
         </div>
 
         <div className="canvas-frame-wrap">
           <canvas
             ref={canvasRef}
             id="cardCanvas"
+            tabIndex={0}
             width={CARD_WIDTH}
             height={activeHeight}
             style={{ aspectRatio: `${CARD_WIDTH} / ${activeHeight}` }}
@@ -1173,7 +1371,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
             onPointerMove={handleCanvasPointerMove}
             onPointerUp={handleCanvasPointerEnd}
             onPointerCancel={handleCanvasPointerEnd}
-            onWheel={handleCanvasWheel}
+            onKeyDown={handleCanvasKeyDown}
           />
         </div>
       </main>
