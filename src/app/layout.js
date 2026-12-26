@@ -3,7 +3,7 @@ import { GOOGLE_FONTS_HREF } from "@/lib/banglaFonts";
 
 export const metadata = {
   title: "খুলনা ৩৬০ ডিগ্রি — নিউজ ফটো কার্ড জেনারেটর",
-  description: "Khulna 360degree News Photo Card & Quote Card Studio (1080×1080)",
+  description: "Khulna 360degree News Photo Card & Video Card Studio (1080×1080)",
 };
 
 export default function RootLayout({ children }) {

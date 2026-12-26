@@ -41,8 +41,7 @@ const INITIAL_STATE = {
   zoom: 100,
   offsetX: 0,
   offsetY: 0,
-  speakerName: "",
-  speakerTitle: "",
+  videoAudioEnabled: true,
   subHeadline: "",
   subFontSize: 30,
   subFont: "Hind Siliguri",
@@ -106,6 +105,30 @@ function writeLocalFallbackAds(list) {
   }
 }
 
+function formatVideoTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, "0")}`;
+}
+
+function pickSupportedVideoMime() {
+  if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) {
+    return null;
+  }
+  const candidates = [
+    { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
+    { mime: "video/mp4", ext: "mp4" },
+    { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+    { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+    { mime: "video/webm", ext: "webm" },
+  ];
+  for (const c of candidates) {
+    if (MediaRecorder.isTypeSupported(c.mime)) return c;
+  }
+  return { mime: "", ext: "webm" };
+}
+
 export default function PhotoCardStudio({ adminEmail = "" }) {
   const [cardState, setCardState] = useState(INITIAL_STATE);
   const [savedAds, setSavedAds] = useState([]);
@@ -116,11 +139,25 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const [assetsVersion, setAssetsVersion] = useState(0);
+  const [videoMeta, setVideoMeta] = useState({ name: "", duration: 0, url: "" });
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoCurrentTime, setVideoCurrentTime] = useState(0);
+  const [exportingVideo, setExportingVideo] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
 
   const canvasRef = useRef(null);
   const photoInputRef = useRef(null);
+  const videoInputRef = useRef(null);
+  const videoElRef = useRef(null);
   const adUploadInputRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const audioBridgeRef = useRef(null);
+  const recorderRef = useRef(null);
+  const exportCancelRef = useRef(false);
+  const latestRenderStateRef = useRef({
+    state: INITIAL_STATE,
+    sutonnyInstalled: false,
+  });
   const activePointersRef = useRef(new Map());
   const latestTransformRef = useRef({ zoom: 100, offsetX: 0, offsetY: 0 });
   const panStateRef = useRef({
@@ -144,6 +181,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     brandLogo: null,
     redNewsBg: null,
     photoImg: null,
+    videoEl: null,
     customAdImg: null,
   });
 
@@ -274,14 +312,83 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       dateLine2 = parts[1] ? parts[1].trim() : formatted.line2;
     }
 
+    const renderState = { ...cardState, dateLine1, dateLine2, isDraggingPhoto };
+    latestRenderStateRef.current = { state: renderState, sutonnyInstalled };
+
     const result = renderCard(
       canvas,
-      { ...cardState, dateLine1, dateLine2, isDraggingPhoto },
+      renderState,
       assetsRef.current,
       sutonnyInstalled
     );
     setUsedSutonnyFallback(Boolean(result?.usedSutonnyFallback));
   }, [cardState, isDraggingPhoto, sutonnyInstalled, assetsVersion]);
+
+  // Keep <video> mute state synced with toggle
+  useEffect(() => {
+    if (videoElRef.current) {
+      videoElRef.current.muted = !cardState.videoAudioEnabled;
+    }
+  }, [cardState.videoAudioEnabled]);
+
+  // Live 30-60fps animation loop while video is playing or exporting
+  useEffect(() => {
+    if (cardState.mode !== "video" || (!videoPlaying && !exportingVideo)) {
+      return;
+    }
+    let rafId = 0;
+    let lastUiUpdate = 0;
+
+    const tick = (ts) => {
+      const canvas = canvasRef.current;
+      const vid = videoElRef.current;
+      if (canvas) {
+        const { state, sutonnyInstalled: hasSutonny } = latestRenderStateRef.current;
+        renderCard(
+          canvas,
+          exportingVideo ? { ...state, isDraggingPhoto: false } : state,
+          assetsRef.current,
+          hasSutonny
+        );
+      }
+      if (vid && ts - lastUiUpdate >= 100) {
+        lastUiUpdate = ts;
+        setVideoCurrentTime(vid.currentTime || 0);
+        if (exportingVideo && vid.duration > 0) {
+          setExportProgress(Math.min(99, Math.round((vid.currentTime / vid.duration) * 100)));
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [cardState.mode, videoPlaying, exportingVideo]);
+
+  // Clean up object URLs and pause video on unmount
+  useEffect(() => {
+    const vid = videoElRef.current;
+    return () => {
+      exportCancelRef.current = true;
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore stop error
+        }
+      }
+      if (vid) {
+        vid.pause();
+        if (vid.src && vid.src.startsWith("blob:")) {
+          URL.revokeObjectURL(vid.src);
+        }
+      }
+      if (audioBridgeRef.current?.ctx) {
+        audioBridgeRef.current.ctx.close().catch(() => {});
+        audioBridgeRef.current = null;
+      }
+    };
+  }, []);
 
   // Non-passive wheel listener for smooth zoom over canvas without page scroll
   useEffect(() => {
@@ -342,6 +449,95 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     },
     [readValidatedImageFile, showToast]
   );
+
+  const handleNewsVideoUpload = useCallback(
+    (file) => {
+      if (!file) return;
+      const isValidMime = file.type && file.type.startsWith("video/");
+      const isValidExt = /\.(mp4|webm|mov|m4v|ogg|ogv)$/i.test(file.name || "");
+      if (!isValidMime && !isValidExt) {
+        showToast("শুধুমাত্র MP4, WEBM বা MOV ভিডিও ফাইল ব্যবহার করুন।");
+        return;
+      }
+      if (file.size > 200 * 1024 * 1024) {
+        showToast("ভিডিও ফাইলের সাইজ ২০০ এমবি-এর কম হতে হবে।");
+        return;
+      }
+
+      const vid = videoElRef.current;
+      if (!vid) return;
+      if (vid.src && vid.src.startsWith("blob:")) {
+        URL.revokeObjectURL(vid.src);
+      }
+
+      const blobUrl = URL.createObjectURL(file);
+      vid.pause();
+      vid.loop = true;
+      vid.playsInline = true;
+      vid.muted = !cardState.videoAudioEnabled;
+      vid.src = blobUrl;
+      assetsRef.current.videoEl = vid;
+
+      const onLoaded = () => {
+        vid.removeEventListener("loadeddata", onLoaded);
+        setVideoMeta({
+          name: file.name,
+          duration: Number.isFinite(vid.duration) ? vid.duration : 0,
+          url: blobUrl,
+        });
+        setVideoCurrentTime(0);
+        setVideoPlaying(false);
+        setCardState((prev) => ({
+          ...prev,
+          photoFitMode: prev.photoFitMode || "cover",
+          photoFlipX: false,
+          zoom: 100,
+          offsetX: 0,
+          offsetY: 0,
+        }));
+        setAssetsVersion((v) => v + 1);
+        showToast("ভিডিও লোড হয়েছে! প্লে বা ডাউনলোড করুন");
+      };
+
+      vid.addEventListener("loadeddata", onLoaded);
+      vid.load();
+    },
+    [cardState.videoAudioEnabled, showToast]
+  );
+
+  const toggleVideoPlay = useCallback(async () => {
+    const vid = videoElRef.current;
+    if (!vid || !videoMeta.url) {
+      showToast("আগে একটি ভিডিও আপলোড করুন।");
+      return;
+    }
+    if (vid.paused) {
+      try {
+        vid.loop = true;
+        vid.muted = !cardState.videoAudioEnabled;
+        await vid.play();
+        setVideoPlaying(true);
+      } catch {
+        showToast("ভিডিও প্লে করা যায়নি।");
+      }
+    } else {
+      vid.pause();
+      setVideoPlaying(false);
+      setAssetsVersion((v) => v + 1);
+    }
+  }, [videoMeta.url, cardState.videoAudioEnabled, showToast]);
+
+  const handleVideoSeek = useCallback((nextTime) => {
+    const vid = videoElRef.current;
+    if (!vid || !Number.isFinite(nextTime)) return;
+    vid.currentTime = nextTime;
+    setVideoCurrentTime(nextTime);
+    const onSeeked = () => {
+      vid.removeEventListener("seeked", onSeeked);
+      setAssetsVersion((v) => v + 1);
+    };
+    vid.addEventListener("seeked", onSeeked);
+  }, []);
 
   const selectAd = useCallback(
     (adId, adsList = savedAds) => {
@@ -431,13 +627,205 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   );
 
   const handleModeSwitch = (mode) => {
-    setCardState((prev) => {
-      let nextFontSize = prev.headlineFontSize;
-      if (mode === "quote" && prev.headlineFontSize === 58) nextFontSize = 48;
-      if (mode === "news" && prev.headlineFontSize === 48) nextFontSize = 58;
-      return { ...prev, mode, headlineFontSize: nextFontSize };
-    });
+    if (exportingVideo) {
+      showToast("ভিডিও এক্সপোর্ট চলাকালীন মোড বদলানো যাবে না।");
+      return;
+    }
+    if (mode !== "video" && videoElRef.current) {
+      videoElRef.current.pause();
+      setVideoPlaying(false);
+    }
+    updateField({ mode });
   };
+
+  const handleCancelVideoExport = useCallback(() => {
+    exportCancelRef.current = true;
+    const vid = videoElRef.current;
+    if (vid) {
+      vid.pause();
+      vid.loop = true;
+    }
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // ignore stop error
+      }
+    }
+    setVideoPlaying(false);
+    setExportingVideo(false);
+    setExportProgress(0);
+    showToast("ভিডিও এক্সপোর্ট বাতিল করা হয়েছে");
+  }, [showToast]);
+
+  const handleDownloadVideo = useCallback(async () => {
+    const canvas = canvasRef.current;
+    const vid = videoElRef.current;
+    if (!canvas || !vid || !videoMeta.url) {
+      showToast("ডাউনলোড করার আগে একটি ভিডিও আপলোড করুন।");
+      return;
+    }
+    const mimePick = pickSupportedVideoMime();
+    if (!mimePick) {
+      showToast("আপনার ব্রাউজারে ভিডিও এক্সপোর্ট সাপোর্টেড নয়। Chrome বা Edge ব্যবহার করুন।");
+      return;
+    }
+
+    exportCancelRef.current = false;
+    setIsDraggingPhoto(false);
+    setExportingVideo(true);
+    setExportProgress(0);
+    setVideoPlaying(false);
+
+    const prevLoop = vid.loop;
+    const prevMuted = vid.muted;
+    vid.pause();
+    vid.loop = false;
+
+    const waitForSeekZero = () =>
+      new Promise((resolve) => {
+        if (Math.abs(vid.currentTime) < 0.05) {
+          resolve();
+          return;
+        }
+        const timer = setTimeout(resolve, 1200);
+        const onSeeked = () => {
+          clearTimeout(timer);
+          vid.removeEventListener("seeked", onSeeked);
+          resolve();
+        };
+        vid.addEventListener("seeked", onSeeked);
+        vid.currentTime = 0;
+      });
+
+    await waitForSeekZero();
+    if (exportCancelRef.current) {
+      vid.loop = prevLoop;
+      vid.muted = prevMuted;
+      setExportingVideo(false);
+      return;
+    }
+
+    // Draw fresh frame without drag guide before recording starts
+    const { state: latestState, sutonnyInstalled: hasSutonny } = latestRenderStateRef.current;
+    renderCard(canvas, { ...latestState, isDraggingPhoto: false }, assetsRef.current, hasSutonny);
+
+    const canvasStream = canvas.captureStream(30);
+    const tracks = [...canvasStream.getVideoTracks()];
+
+    if (cardState.videoAudioEnabled) {
+      vid.muted = false;
+      try {
+        const vidStream =
+          typeof vid.captureStream === "function"
+            ? vid.captureStream()
+            : typeof vid.mozCaptureStream === "function"
+            ? vid.mozCaptureStream()
+            : null;
+        const audioTracks = vidStream ? vidStream.getAudioTracks() : [];
+        if (audioTracks.length > 0) {
+          tracks.push(...audioTracks);
+        } else {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            if (!audioBridgeRef.current || audioBridgeRef.current.el !== vid) {
+              const ctx = new AudioCtx();
+              const source = ctx.createMediaElementSource(vid);
+              const dest = ctx.createMediaStreamDestination();
+              source.connect(dest);
+              source.connect(ctx.destination);
+              audioBridgeRef.current = { el: vid, ctx, dest };
+            }
+            if (audioBridgeRef.current.ctx.state === "suspended") {
+              await audioBridgeRef.current.ctx.resume().catch(() => {});
+            }
+            tracks.push(...audioBridgeRef.current.dest.stream.getAudioTracks());
+          }
+        }
+      } catch {
+        // continue exporting video silently if browser restricts audio capture
+      }
+    } else {
+      vid.muted = true;
+    }
+
+    const combinedStream = new MediaStream(tracks);
+    const recorderOpts = { videoBitsPerSecond: 6_000_000 };
+    if (mimePick.mime) recorderOpts.mimeType = mimePick.mime;
+
+    let recorder;
+    try {
+      recorder = new MediaRecorder(combinedStream, recorderOpts);
+    } catch {
+      recorder = new MediaRecorder(combinedStream);
+    }
+    recorderRef.current = recorder;
+
+    const chunks = [];
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    const cleanup = () => {
+      vid.removeEventListener("ended", onEnded);
+      vid.loop = prevLoop;
+      vid.muted = prevMuted;
+      recorderRef.current = null;
+      canvasStream.getTracks().forEach((t) => t.stop());
+      setExportingVideo(false);
+    };
+
+    const onEnded = () => {
+      setExportProgress(100);
+      if (recorder.state !== "inactive") {
+        try {
+          recorder.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    recorder.onstop = () => {
+      const wasCancelled = exportCancelRef.current;
+      cleanup();
+      if (wasCancelled || chunks.length === 0) return;
+
+      const blobType = mimePick.mime || recorder.mimeType || "video/webm";
+      const blob = new Blob(chunks, { type: blobType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const now = new Date();
+      const stamp = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+        "-",
+        String(now.getHours()).padStart(2, "0"),
+        String(now.getMinutes()).padStart(2, "0"),
+        String(now.getSeconds()).padStart(2, "0"),
+      ].join("");
+      a.href = url;
+      a.download = `khulna-360degree-video-${stamp}.${mimePick.ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setExportProgress(0);
+      showToast("ভিডিও কার্ড ডাউনলোড হচ্ছে!");
+    };
+
+    vid.addEventListener("ended", onEnded);
+    recorder.start(250);
+    try {
+      await vid.play();
+    } catch {
+      exportCancelRef.current = true;
+      if (recorder.state !== "inactive") recorder.stop();
+      else cleanup();
+      showToast("ভিডিও রেন্ডার শুরু করা যায়নি।");
+    }
+  }, [videoMeta.url, cardState.videoAudioEnabled, showToast]);
 
   const handleDownloadPng = () => {
     const canvas = canvasRef.current;
@@ -651,15 +1039,16 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
             </button>
             <button
               type="button"
-              className={`mode-tab${cardState.mode === "quote" ? " active" : ""}`}
-              onClick={() => handleModeSwitch("quote")}
+              className={`mode-tab${cardState.mode === "video" ? " active" : ""}`}
+              onClick={() => handleModeSwitch("video")}
               role="tab"
-              aria-selected={cardState.mode === "quote"}
+              aria-selected={cardState.mode === "video"}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <polygon points="23 7 16 12 23 17 23 7" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
               </svg>
-              উক্তি / বক্তব্য কার্ড
+              ভিডিও কার্ড
             </button>
           </div>
 
@@ -669,33 +1058,6 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
               <span className="step-badge">১</span>
               <h2>শিরোনাম ও বিবরণ</h2>
             </div>
-
-            {cardState.mode === "quote" && (
-              <div className="two-col">
-                <div className="field-group">
-                  <label className="field-label" htmlFor="speakerNameInput">বক্তার নাম</label>
-                  <input
-                    id="speakerNameInput"
-                    type="text"
-                    className="text-input"
-                    value={cardState.speakerName}
-                    onChange={(e) => updateField({ speakerName: e.target.value })}
-                    placeholder="যেমন: শেখ সালাহউদ্দিন"
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="speakerTitleInput">পদবি / পরিচয়</label>
-                  <input
-                    id="speakerTitleInput"
-                    type="text"
-                    className="text-input"
-                    value={cardState.speakerTitle}
-                    onChange={(e) => updateField({ speakerTitle: e.target.value })}
-                    placeholder="যেমন: সভাপতি, খুলনা..."
-                  />
-                </div>
-              </div>
-            )}
 
             <div className="field-group">
               <label className="field-label" htmlFor="subHeadlineInput">উপ-শিরোনাম (Sub Headline)</label>
@@ -823,21 +1185,19 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 </button>
               </div>
 
-              {cardState.mode === "news" && (
-                <div className="slider-row">
-                  <div className="slider-header">
-                    <span>লাল বক্সের উচ্চতা (Red Box Height)</span>
-                    <span className="slider-value">{cardState.redPanelHeight}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={250}
-                    max={460}
-                    value={cardState.redPanelHeight}
-                    onChange={(e) => updateField({ redPanelHeight: Number(e.target.value) })}
-                  />
+              <div className="slider-row">
+                <div className="slider-header">
+                  <span>লাল বক্সের উচ্চতা (Red Box Height)</span>
+                  <span className="slider-value">{cardState.redPanelHeight}px</span>
                 </div>
-              )}
+                <input
+                  type="range"
+                  min={250}
+                  max={460}
+                  value={cardState.redPanelHeight}
+                  onChange={(e) => updateField({ redPanelHeight: Number(e.target.value) })}
+                />
+              </div>
 
               <div className="two-col">
                 <div className="slider-row">
@@ -1056,67 +1416,166 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
 
           <div className="divider" />
 
-          {/* Section 2: Photo */}
+          {/* Section 2: Photo or Video */}
           <section className="control-section">
             <div className="section-heading">
               <span className="step-badge">২</span>
-              <h2>{cardState.mode === "quote" ? "বক্তার ছবি" : "সংবাদের ছবি"}</h2>
+              <h2>{cardState.mode === "video" ? "সংবাদের ভিডিও" : "সংবাদের ছবি"}</h2>
             </div>
 
-            <label className="field-label">ছবি আপলোড করুন</label>
-            <div
-              className={`dropzone${dragActive ? " dragover" : ""}`}
-              tabIndex={0}
-              role="button"
-              aria-label="ছবি আপলোড করুন"
-              onClick={() => photoInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  photoInputRef.current?.click();
-                }
-              }}
-              onDragEnter={(e) => {
-                e.preventDefault();
-                setDragActive(true);
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragActive(true);
-              }}
-              onDragLeave={(e) => {
-                e.preventDefault();
-                setDragActive(false);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragActive(false);
-                const file = e.dataTransfer?.files?.[0];
-                if (file) handleNewsPhotoUpload(file);
-              }}
-            >
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleNewsPhotoUpload(file);
-                  e.target.value = "";
-                }}
-              />
-              <svg className="dropzone-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
-              </svg>
-              <div className="dropzone-title">ক্লিক করুন অথবা ছবি এখানে ড্রপ করুন</div>
-              <div className="dropzone-sub">PNG, JPG, WEBP (সর্বোচ্চ ১০ এমবি)</div>
-            </div>
+            {cardState.mode === "video" ? (
+              <>
+                <label className="field-label">ভিডিও আপলোড করুন</label>
+                <div
+                  className={`dropzone${dragActive ? " dragover" : ""}`}
+                  tabIndex={0}
+                  role="button"
+                  aria-label="ভিডিও আপলোড করুন"
+                  onClick={() => videoInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      videoInputRef.current?.click();
+                    }
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    const file = e.dataTransfer?.files?.[0];
+                    if (file) handleNewsVideoUpload(file);
+                  }}
+                >
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime,video/*"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleNewsVideoUpload(file);
+                      e.target.value = "";
+                    }}
+                  />
+                  <svg className="dropzone-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                    <polygon points="23 7 16 12 23 17 23 7" />
+                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                  </svg>
+                  <div className="dropzone-title">
+                    {videoMeta.name ? videoMeta.name : "ক্লিক করুন অথবা ভিডিও এখানে ড্রপ করুন"}
+                  </div>
+                  <div className="dropzone-sub">MP4, WEBM, MOV (সর্বোচ্চ ২০০ এমবি)</div>
+                </div>
+
+                {videoMeta.url && (
+                  <div className="video-controls-bar">
+                    <div className="video-meta-row">
+                      <button
+                        type="button"
+                        className="video-play-btn"
+                        disabled={exportingVideo}
+                        onClick={toggleVideoPlay}
+                      >
+                        {videoPlaying ? "⏸ পজ" : "▶ প্লে"}
+                      </button>
+                      <span className="slider-value">
+                        {formatVideoTime(videoCurrentTime)} / {formatVideoTime(videoMeta.duration)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0.1, videoMeta.duration || 0.1)}
+                      step={0.05}
+                      value={Math.min(videoCurrentTime, videoMeta.duration || 0.1)}
+                      disabled={exportingVideo}
+                      onChange={(e) => handleVideoSeek(Number(e.target.value))}
+                    />
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={cardState.videoAudioEnabled}
+                        disabled={exportingVideo}
+                        onChange={(e) => updateField({ videoAudioEnabled: e.target.checked })}
+                      />
+                      <span>ভিডিওর অডিও রাখুন</span>
+                    </label>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <label className="field-label">ছবি আপলোড করুন</label>
+                <div
+                  className={`dropzone${dragActive ? " dragover" : ""}`}
+                  tabIndex={0}
+                  role="button"
+                  aria-label="ছবি আপলোড করুন"
+                  onClick={() => photoInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      photoInputRef.current?.click();
+                    }
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    const file = e.dataTransfer?.files?.[0];
+                    if (file) handleNewsPhotoUpload(file);
+                  }}
+                >
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleNewsPhotoUpload(file);
+                      e.target.value = "";
+                    }}
+                  />
+                  <svg className="dropzone-icon" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                    <rect x="3" y="3" width="18" height="18" rx="2" />
+                    <circle cx="8.5" cy="8.5" r="1.5" />
+                    <polyline points="21 15 16 10 5 21" />
+                  </svg>
+                  <div className="dropzone-title">ক্লিক করুন অথবা ছবি এখানে ড্রপ করুন</div>
+                  <div className="dropzone-sub">PNG, JPG, WEBP (সর্বোচ্চ ১০ এমবি)</div>
+                </div>
+              </>
+            )}
 
             <div className="subcard">
-              <div className="subcard-title">ছবি এডজাস্টমেন্ট (Zoom &amp; Drag)</div>
+              <div className="subcard-title">
+                {cardState.mode === "video"
+                  ? "ভিডিও এডজাস্টমেন্ট (Zoom & Drag)"
+                  : "ছবি এডজাস্টমেন্ট (Zoom & Drag)"}
+              </div>
 
               <div className="slider-row">
                 <div className="slider-header">
@@ -1480,16 +1939,71 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         </div>
 
         <div className="sidebar-footer">
-          <button type="button" className="btn-primary" onClick={handleDownloadPng}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            কার্ড ডাউনলোড করুন (PNG)
-          </button>
+          {cardState.mode === "video" ? (
+            <div className="sidebar-footer-stack">
+              {exportingVideo ? (
+                <>
+                  <div className="video-progress-wrap">
+                    <div
+                      className="video-progress-bar"
+                      style={{ width: `${exportProgress}%` }}
+                    />
+                  </div>
+                  <div className="two-col">
+                    <button type="button" className="btn-primary" disabled>
+                      রেন্ডার হচ্ছে... {exportProgress}%
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger-outline"
+                      onClick={handleCancelVideoExport}
+                    >
+                      বাতিল
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleDownloadVideo}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <polygon points="23 7 16 12 23 17 23 7" />
+                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                  </svg>
+                  ভিডিও কার্ড ডাউনলোড করুন
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={exportingVideo}
+                onClick={handleDownloadPng}
+              >
+                থাম্বনেইল ডাউনলোড (PNG)
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn-primary" onClick={handleDownloadPng}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              কার্ড ডাউনলোড করুন (PNG)
+            </button>
+          )}
         </div>
       </aside>
+
+      {/* Hidden persistent video element used as live source for Video Card canvas & export */}
+      <video
+        ref={videoElRef}
+        playsInline
+        preload="auto"
+        style={{ display: "none" }}
+      />
 
       <main className="preview-stage">
         <div className="preview-toolbar">
