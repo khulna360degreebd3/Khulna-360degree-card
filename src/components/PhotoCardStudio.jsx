@@ -63,7 +63,7 @@ const INITIAL_STATE = {
   headlineShadowOffsetX: 0,
   headlineShadowOffsetY: 3,
   headlineShadowOpacity: 55,
-  websiteUrl: "@khulna360degree",
+  websiteUrl: "khulna360degree",
   footerHandle: "@khulna360degree",
   footerCta: "বিস্তারিত কমেন্টে",
   showFooterLeft: true,
@@ -1730,7 +1730,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   value={cardState.websiteUrl}
                   disabled={!cardState.showFooterLeft}
                   onChange={(e) => updateField({ websiteUrl: e.target.value })}
-                  placeholder="@khulna360degree"
+                  placeholder="khulna360degree"
                 />
               </div>
               <div className="field-group">

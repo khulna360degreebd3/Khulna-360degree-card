@@ -450,7 +450,7 @@ function drawFooter(ctx, state, sutonnyInstalled, baseHeight) {
   if (showLeft) {
     drawBlueFacebookBadge(ctx, barX + 36, cy, badgeR);
 
-    const leftTextRaw = String(state.websiteUrl || "").trim() || "@khulna360degree";
+    const leftTextRaw = String(state.websiteUrl || "").trim() || "khulna360degree";
     const leftStyle = resolveFooterTextStyle(leftTextRaw, state, sutonnyInstalled);
     ctx.fillStyle = "#000000";
     ctx.textAlign = "left";
