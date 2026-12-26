@@ -48,7 +48,12 @@ const INITIAL_STATE = {
   subFont: "Hind Siliguri",
   subColor: "#FFE066",
   headline: "",
-  headlineFontSize: 58,
+  headlineFontSize: 64,
+  headlineAutoFit: true,
+  headlineLineHeight: 1.16,
+  headlineOffsetY: 0,
+  headlineAlign: "center",
+  redPanelHeight: 348,
   headlineFont: "Hind Siliguri",
   headlineColor: "#FFFFFF",
   twoToneEnabled: false,
@@ -59,14 +64,14 @@ const INITIAL_STATE = {
   headlineShadowOffsetX: 0,
   headlineShadowOffsetY: 3,
   headlineShadowOpacity: 55,
-  websiteUrl: "Khulna360degree",
-  footerHandle: "Khulna360degree",
+  websiteUrl: "@khulna360degree",
+  footerHandle: "@khulna360degree",
   footerCta: "বিস্তারিত কমেন্টে",
   showFooterLeft: true,
   showFooterCenter: true,
   showFooterRight: true,
-  urlFontSize: 30,
-  urlFont: "Noto Serif Bengali",
+  urlFontSize: 33,
+  urlFont: "Arial",
   selectedAdId: "none",
   dateValue: "",
   autoBanglaDate: true,
@@ -225,12 +230,17 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   useEffect(() => {
     let active = true;
     async function loadSelectedFonts() {
-      await Promise.all([
+      const loaders = [
         ensureCanvasFontLoaded(cardState.subFont, getFontSpec(cardState.subFont).subWeight),
         ensureCanvasFontLoaded(cardState.headlineFont, getFontSpec(cardState.headlineFont).headlineWeight),
-        ensureCanvasFontLoaded(cardState.urlFont, getFontSpec(cardState.urlFont).urlWeight),
         ensureCanvasFontLoaded(cardState.dateFont, getFontSpec(cardState.dateFont).dateWeight),
-      ]);
+      ];
+      if (cardState.urlFont !== "Arial") {
+        loaders.push(
+          ensureCanvasFontLoaded(cardState.urlFont, getFontSpec(cardState.urlFont).urlWeight)
+        );
+      }
+      await Promise.all(loaders);
       if (active) {
         setAssetsVersion((v) => v + 1);
       }
@@ -748,14 +758,21 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
             <div className="slider-row">
               <div className="slider-header">
                 <span>মূল শিরোনাম ফন্ট সাইজ (Headline Font Size)</span>
-                <span className="slider-value">{cardState.headlineFontSize}px</span>
+                <span className="slider-value">
+                  {cardState.headlineFontSize}px{cardState.headlineAutoFit ? " (অটো)" : ""}
+                </span>
               </div>
               <input
                 type="range"
                 min={28}
                 max={110}
                 value={cardState.headlineFontSize}
-                onChange={(e) => updateField({ headlineFontSize: Number(e.target.value) })}
+                onChange={(e) =>
+                  updateField({
+                    headlineFontSize: Number(e.target.value),
+                    headlineAutoFit: false,
+                  })
+                }
               />
             </div>
 
@@ -773,6 +790,108 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="subcard">
+              <div className="subcard-title">শিরোনাম অ্যাডজাস্টমেন্ট (Text Layout)</div>
+
+              <div className="highlight-row" style={{ padding: 0, background: "transparent", border: "none" }}>
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={cardState.headlineAutoFit}
+                    onChange={(e) => updateField({ headlineAutoFit: e.target.checked })}
+                  />
+                  <span>অটো ফিট (ফাঁকা জায়গা কমান)</span>
+                </label>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ padding: "5px 10px", fontSize: "12px" }}
+                  onClick={() =>
+                    updateField({
+                      redPanelHeight: 348,
+                      headlineAutoFit: true,
+                      headlineLineHeight: 1.16,
+                      headlineOffsetY: 0,
+                      headlineAlign: "center",
+                      headlineFontSize: 64,
+                    })
+                  }
+                >
+                  রিসেট
+                </button>
+              </div>
+
+              {cardState.mode === "news" && (
+                <div className="slider-row">
+                  <div className="slider-header">
+                    <span>লাল বক্সের উচ্চতা (Red Box Height)</span>
+                    <span className="slider-value">{cardState.redPanelHeight}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={250}
+                    max={460}
+                    value={cardState.redPanelHeight}
+                    onChange={(e) => updateField({ redPanelHeight: Number(e.target.value) })}
+                  />
+                </div>
+              )}
+
+              <div className="two-col">
+                <div className="slider-row">
+                  <div className="slider-header">
+                    <span>লাইন স্পেসিং (Line Gap)</span>
+                    <span className="slider-value">{Number(cardState.headlineLineHeight).toFixed(2)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.95}
+                    max={1.6}
+                    step={0.02}
+                    value={cardState.headlineLineHeight}
+                    onChange={(e) => updateField({ headlineLineHeight: Number(e.target.value) })}
+                  />
+                </div>
+                <div className="slider-row">
+                  <div className="slider-header">
+                    <span>উপরে-নিচে (Text Y)</span>
+                    <span className="slider-value">{cardState.headlineOffsetY}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-80}
+                    max={80}
+                    value={cardState.headlineOffsetY}
+                    onChange={(e) => updateField({ headlineOffsetY: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+
+              <div className="three-col action-btns">
+                <button
+                  type="button"
+                  className={`btn-secondary${cardState.headlineAlign === "left" ? " active" : ""}`}
+                  onClick={() => updateField({ headlineAlign: "left" })}
+                >
+                  বামে (Left)
+                </button>
+                <button
+                  type="button"
+                  className={`btn-secondary${cardState.headlineAlign === "center" ? " active" : ""}`}
+                  onClick={() => updateField({ headlineAlign: "center" })}
+                >
+                  মাঝে (Center)
+                </button>
+                <button
+                  type="button"
+                  className={`btn-secondary${cardState.headlineAlign === "right" ? " active" : ""}`}
+                  onClick={() => updateField({ headlineAlign: "right" })}
+                >
+                  ডানে (Right)
+                </button>
+              </div>
             </div>
 
             {usedSutonnyFallback && (
@@ -1152,7 +1271,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   value={cardState.websiteUrl}
                   disabled={!cardState.showFooterLeft}
                   onChange={(e) => updateField({ websiteUrl: e.target.value })}
-                  placeholder="Khulna360degree"
+                  placeholder="@khulna360degree"
                 />
               </div>
               <div className="field-group">
@@ -1172,7 +1291,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   value={cardState.footerHandle}
                   disabled={!cardState.showFooterRight}
                   onChange={(e) => updateField({ footerHandle: e.target.value })}
-                  placeholder="Khulna360degree"
+                  placeholder="@khulna360degree"
                 />
               </div>
             </div>
@@ -1205,8 +1324,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
               </div>
               <input
                 type="range"
-                min={18}
-                max={44}
+                min={14}
+                max={56}
                 value={cardState.urlFontSize}
                 onChange={(e) => updateField({ urlFontSize: Number(e.target.value) })}
               />
@@ -1220,6 +1339,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 value={cardState.urlFont}
                 onChange={(e) => updateField({ urlFont: e.target.value })}
               >
+                <option value="Arial">Arial — এরিয়াল (ডিফল্ট ফুটার)</option>
                 {BANGLA_FONTS.map((font) => (
                   <option key={font.id} value={font.id}>
                     {font.label}
