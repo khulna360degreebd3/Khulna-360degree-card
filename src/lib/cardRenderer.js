@@ -548,14 +548,14 @@ function drawBlurredBackdrop(ctx, media, isVideo, bgX, bgY, bgW, bgH, boxX, boxY
   if (isVideo && typeof document !== "undefined") {
     if (!_blurCanvas) {
       _blurCanvas = document.createElement("canvas");
-      _blurCanvas.width = 200;
-      _blurCanvas.height = 136;
+      _blurCanvas.width = 48;
+      _blurCanvas.height = 32;
       _blurCtx = _blurCanvas.getContext("2d");
     }
     if (_blurCtx) {
       _blurCtx.save();
+      _blurCtx.imageSmoothingEnabled = true;
       _blurCtx.clearRect(0, 0, _blurCanvas.width, _blurCanvas.height);
-      _blurCtx.filter = "blur(5px)";
       const scaleX = _blurCanvas.width / boxW;
       const scaleY = _blurCanvas.height / boxH;
       _blurCtx.drawImage(
@@ -566,7 +566,10 @@ function drawBlurredBackdrop(ctx, media, isVideo, bgX, bgY, bgW, bgH, boxX, boxY
         bgH * scaleY
       );
       _blurCtx.restore();
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
       ctx.drawImage(_blurCanvas, boxX, boxY, boxW, boxH);
+      ctx.restore();
     }
   } else {
     ctx.save();
@@ -862,6 +865,10 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled, mediaType = "photo
   }
   ctx.restore();
 
+  return drawNewsOverlayLayers(ctx, state, assets, sutonnyInstalled, panelTop, redPanelH);
+}
+
+function drawNewsOverlayLayers(ctx, state, assets, sutonnyInstalled, panelTop, redPanelH) {
   // Overlays on top of the photo: top-left KHULNA 360degree logo & top-right silver-grey date ribbon
   drawTopLeftLogo(ctx, assets);
   drawTopRightDateRibbon(ctx, state, sutonnyInstalled);
@@ -985,6 +992,80 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled, mediaType = "photo
   ctx.restore();
 
   return layout.hlSize;
+}
+
+export function buildStaticCardOverlay(state, assets, sutonnyInstalled, exportScale = 1) {
+  if (typeof document === "undefined") return null;
+  const safeScale = Math.max(0.25, Math.min(2, Number(exportScale) || 1));
+  const cardHeight = state.selectedAdId === "none" ? CARD_HEIGHT_NO_AD : CARD_HEIGHT;
+  const targetW = Math.round(CARD_WIDTH * safeScale);
+  const targetH = Math.round(cardHeight * safeScale);
+  const redPanelH = Math.max(250, Math.min(460, Number(state.redPanelHeight) || 348));
+  const panelTop = CARD_HEIGHT_NO_AD - redPanelH;
+
+  const overlayCanvas = document.createElement("canvas");
+  overlayCanvas.width = targetW;
+  overlayCanvas.height = targetH;
+  const ctx = overlayCanvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.save();
+  ctx.setTransform(safeScale, 0, 0, safeScale, 0, 0);
+  ctx.clearRect(0, 0, CARD_WIDTH, cardHeight);
+
+  // Solid fill beneath the red panel prevents any 1px subpixel seam at fractional scales
+  ctx.fillStyle = "#8D0004";
+  ctx.fillRect(0, panelTop, CARD_WIDTH, cardHeight - panelTop);
+
+  drawNewsOverlayLayers(ctx, state, assets, sutonnyInstalled, panelTop, redPanelH);
+  drawFooter(ctx, state, sutonnyInstalled, CARD_HEIGHT_NO_AD);
+  drawCustomAdBanner(ctx, state, assets);
+  ctx.restore();
+
+  return { canvas: overlayCanvas, panelTop, cardHeight, targetW, targetH, safeScale };
+}
+
+export function renderVideoFrameWithOverlay(canvas, state, assets, overlay, exportScale = 1) {
+  if (!canvas) return;
+  if (!overlay?.canvas) {
+    renderCard(canvas, state, assets, false, exportScale);
+    return;
+  }
+  if (canvas.width !== overlay.targetW) canvas.width = overlay.targetW;
+  if (canvas.height !== overlay.targetH) canvas.height = overlay.targetH;
+
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.setTransform(overlay.safeScale, 0, 0, overlay.safeScale, 0, 0);
+  ctx.beginPath();
+  ctx.rect(0, 0, CARD_WIDTH, overlay.panelTop + 1);
+  ctx.clip();
+  ctx.fillStyle = "#0F172A";
+  ctx.fillRect(0, 0, CARD_WIDTH, overlay.panelTop + 1);
+  drawCoverImage(
+    ctx,
+    assets.videoEl,
+    0,
+    0,
+    CARD_WIDTH,
+    overlay.panelTop,
+    state.zoom,
+    state.offsetX,
+    state.offsetY,
+    state.photoFitMode || "cover",
+    Boolean(state.photoFlipX),
+    state.isExporting ? "video-export" : "video"
+  );
+  if (state.isDraggingPhoto === true) {
+    drawPhotoDragGuide(ctx, 0, 0, CARD_WIDTH, overlay.panelTop, false);
+  }
+  ctx.restore();
+
+  // Composite pre-rendered static overlay 1:1 pixel-aligned
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(overlay.canvas, 0, 0);
+  ctx.restore();
 }
 
 export function renderCard(canvas, state, assets, sutonnyInstalled, exportScale = 1) {

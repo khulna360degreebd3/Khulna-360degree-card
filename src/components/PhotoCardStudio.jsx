@@ -5,7 +5,14 @@ import { signOut } from "next-auth/react";
 import { formatDateToBangla, todayIso, toBanglaDigits } from "@/lib/banglaDate";
 import { BANGLA_FONTS, ensureCanvasFontLoaded, getFontSpec } from "@/lib/banglaFonts";
 import { isFontAvailable } from "@/lib/bijoyConverter";
-import { CARD_HEIGHT, CARD_HEIGHT_NO_AD, CARD_WIDTH, renderCard } from "@/lib/cardRenderer";
+import {
+  CARD_HEIGHT,
+  CARD_HEIGHT_NO_AD,
+  CARD_WIDTH,
+  buildStaticCardOverlay,
+  renderCard,
+  renderVideoFrameWithOverlay,
+} from "@/lib/cardRenderer";
 
 const LOCAL_ADS_KEY = "khulna_360_local_ads_v1";
 const PAN_LIMIT = 900;
@@ -117,67 +124,79 @@ function isMobileDevice() {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
 }
 
-function isIosDevice() {
-  if (typeof navigator === "undefined") return false;
-  return /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
-}
-
-function pickSupportedVideoMime(hasAudio, mobile) {
+function pickSupportedVideoMime(hasAudio, mobile, preferWebm = false) {
   if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) {
     return null;
   }
-  const ios = isIosDevice();
   let candidates;
-  if (ios) {
+  if (preferWebm) {
     candidates = hasAudio
+      ? mobile
+        ? [
+            { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+            { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+            { mime: "video/webm", ext: "webm" },
+          ]
+        : [
+            { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+            { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+            { mime: "video/webm", ext: "webm" },
+          ]
+      : mobile
       ? [
-          { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
-          { mime: "video/mp4", ext: "mp4" },
-          { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
-          { mime: "video/webm", ext: "webm" },
-        ]
-      : [
-          { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
-          { mime: "video/mp4", ext: "mp4" },
-          { mime: "video/webm;codecs=vp8", ext: "webm" },
-          { mime: "video/webm", ext: "webm" },
-        ];
-  } else if (mobile) {
-    // Android Chrome reliably encodes WebM VP8; hardware H.264 often outputs 0 bytes on square canvases
-    candidates = hasAudio
-      ? [
-          { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
-          { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
-          { mime: "video/webm", ext: "webm" },
-          { mime: "video/mp4", ext: "mp4" },
-        ]
-      : [
           { mime: "video/webm;codecs=vp8", ext: "webm" },
           { mime: "video/webm;codecs=vp9", ext: "webm" },
           { mime: "video/webm", ext: "webm" },
-          { mime: "video/mp4", ext: "mp4" },
+        ]
+      : [
+          { mime: "video/webm;codecs=vp9", ext: "webm" },
+          { mime: "video/webm;codecs=vp8", ext: "webm" },
+          { mime: "video/webm", ext: "webm" },
         ];
+  } else if (hasAudio) {
+    candidates = [
+      { mime: "video/mp4;codecs=avc1,mp4a.40.2", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1.42E028,mp4a.40.2", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1.4D4028,mp4a.40.2", ext: "mp4" },
+      { mime: "video/mp4", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1,opus", ext: "mp4" },
+      ...(mobile
+        ? [
+            { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+            { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+            { mime: "video/webm", ext: "webm" },
+          ]
+        : [
+            { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+            { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+            { mime: "video/webm", ext: "webm" },
+          ]),
+    ];
   } else {
-    candidates = hasAudio
-      ? [
-          { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
-          { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
-          { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
-          { mime: "video/webm", ext: "webm" },
-          { mime: "video/mp4", ext: "mp4" },
-        ]
-      : [
-          { mime: "video/webm;codecs=vp9", ext: "webm" },
-          { mime: "video/webm;codecs=vp8", ext: "webm" },
-          { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
-          { mime: "video/webm", ext: "webm" },
-          { mime: "video/mp4", ext: "mp4" },
-        ];
+    candidates = [
+      { mime: "video/mp4;codecs=avc1", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1.42E028", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+      { mime: "video/mp4;codecs=avc1.4D4028", ext: "mp4" },
+      { mime: "video/mp4", ext: "mp4" },
+      ...(mobile
+        ? [
+            { mime: "video/webm;codecs=vp8", ext: "webm" },
+            { mime: "video/webm;codecs=vp9", ext: "webm" },
+            { mime: "video/webm", ext: "webm" },
+          ]
+        : [
+            { mime: "video/webm;codecs=vp9", ext: "webm" },
+            { mime: "video/webm;codecs=vp8", ext: "webm" },
+            { mime: "video/webm", ext: "webm" },
+          ]),
+    ];
   }
   for (const c of candidates) {
     if (MediaRecorder.isTypeSupported(c.mime)) return c;
   }
-  return { mime: "", ext: "webm" };
+  return { mime: "", ext: preferWebm ? "webm" : "mp4" };
 }
 
 export default function PhotoCardStudio({ adminEmail = "" }) {
@@ -212,6 +231,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const exportHasPlayedRef = useRef(false);
   const exportScaleRef = useRef(1);
   const exportCleanupRef = useRef(null);
+  const previewOverlayRef = useRef(null);
+  const exportOverlayRef = useRef(null);
   const exportedVideoUrlRef = useRef("");
   const latestRenderStateRef = useRef({
     state: INITIAL_STATE,
@@ -380,6 +401,16 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       assetsRef.current,
       sutonnyInstalled
     );
+    if (cardState.mode === "video") {
+      previewOverlayRef.current = buildStaticCardOverlay(
+        renderState,
+        assetsRef.current,
+        sutonnyInstalled,
+        1
+      );
+    } else {
+      previewOverlayRef.current = null;
+    }
     setUsedSutonnyFallback(Boolean(result?.usedSutonnyFallback));
   }, [cardState, isDraggingPhoto, sutonnyInstalled, assetsVersion]);
 
@@ -390,39 +421,24 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     }
   }, [cardState.videoAudioEnabled]);
 
-  // Live animation loop while video is playing or exporting (rAF + 40ms interval fallback for mobile)
+  // Live animation loop while video is playing or exporting (paced FPS + overlay cache + fallback for stalled rAF)
   useEffect(() => {
     if (cardState.mode !== "video" || (!videoPlaying && !exportingVideo)) {
       return;
     }
+    const mobile = isMobileDevice();
+    const targetFps = mobile ? 24 : 30;
+    const frameIntervalMs = Math.floor(1000 / targetFps) - 2;
     let rafId = 0;
+    let lastDrawTs = 0;
     let lastUiUpdate = 0;
+    let lastReportedPct = -1;
+    let lastReportedSec = -1;
     let stopped = false;
 
-    const drawFrame = (ts) => {
+    const drawFrame = (ts, fromFallback = false) => {
       if (stopped) return;
       const vid = videoElRef.current;
-      const { state, sutonnyInstalled: hasSutonny } = latestRenderStateRef.current;
-
-      if (exportingVideo && exportCanvasRef.current) {
-        renderCard(
-          exportCanvasRef.current,
-          { ...state, isDraggingPhoto: false, isExporting: true },
-          assetsRef.current,
-          hasSutonny,
-          exportScaleRef.current
-        );
-      } else if (canvasRef.current) {
-        renderCard(canvasRef.current, state, assetsRef.current, hasSutonny, 1);
-      }
-
-      if (vid && ts - lastUiUpdate >= 100) {
-        lastUiUpdate = ts;
-        setVideoCurrentTime(vid.currentTime || 0);
-        if (exportingVideo && vid.duration > 0) {
-          setExportProgress(Math.min(99, Math.round((vid.currentTime / vid.duration) * 100)));
-        }
-      }
 
       if (exportingVideo && vid) {
         if (!vid.paused && vid.currentTime > 0.15) {
@@ -444,17 +460,63 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           return;
         }
       }
+
+      if (fromFallback && ts - lastDrawTs < frameIntervalMs * 1.6) {
+        return;
+      }
+      if (!fromFallback && lastDrawTs > 0 && ts - lastDrawTs < frameIntervalMs) {
+        return;
+      }
+      lastDrawTs = ts;
+
+      const { state } = latestRenderStateRef.current;
+
+      if (exportingVideo && exportCanvasRef.current) {
+        renderVideoFrameWithOverlay(
+          exportCanvasRef.current,
+          { ...state, isDraggingPhoto: false, isExporting: true },
+          assetsRef.current,
+          exportOverlayRef.current,
+          exportScaleRef.current
+        );
+      } else if (canvasRef.current) {
+        renderVideoFrameWithOverlay(
+          canvasRef.current,
+          state,
+          assetsRef.current,
+          previewOverlayRef.current,
+          1
+        );
+      }
+
+      const uiInterval = exportingVideo ? 500 : 250;
+      if (vid && ts - lastUiUpdate >= uiInterval) {
+        lastUiUpdate = ts;
+        const cur = vid.currentTime || 0;
+        const curSec = Math.floor(cur);
+        if (curSec !== lastReportedSec) {
+          lastReportedSec = curSec;
+          setVideoCurrentTime(cur);
+        }
+        if (exportingVideo && vid.duration > 0) {
+          const pct = Math.min(99, Math.round((cur / vid.duration) * 100));
+          if (pct !== lastReportedPct) {
+            lastReportedPct = pct;
+            setExportProgress(pct);
+          }
+        }
+      }
     };
 
     const tick = (ts) => {
       if (stopped) return;
-      drawFrame(ts);
+      drawFrame(ts, false);
       if (!stopped) rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     const intervalId = exportingVideo
-      ? setInterval(() => drawFrame(performance.now()), 40)
+      ? setInterval(() => drawFrame(performance.now(), true), Math.round(frameIntervalMs * 1.5))
       : null;
 
     return () => {
@@ -835,7 +897,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     if (!exportedVideo?.blob) return;
     try {
       const file = new File([exportedVideo.blob], exportedVideo.filename, {
-        type: exportedVideo.mimeType || "video/webm",
+        type: exportedVideo.mimeType || "video/mp4",
       });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], title: exportedVideo.filename });
@@ -848,7 +910,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   }, [exportedVideo, showToast]);
 
   const handleDownloadVideo = useCallback(
-    (forceMute = false) => {
+    (forceMute = false, forceWebm = false) => {
       const exportCanvas = exportCanvasRef.current || canvasRef.current;
       const vid = videoElRef.current;
       if (!exportCanvas || !vid || !videoMeta.url) {
@@ -898,14 +960,20 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         }
       }
 
-      // Draw initial clean frame at export resolution BEFORE captureStream
+      // Pre-render static card overlay ONCE at export resolution, then draw initial clean frame
       const { state: latestState, sutonnyInstalled: hasSutonny } =
         latestRenderStateRef.current;
-      renderCard(
-        exportCanvas,
+      exportOverlayRef.current = buildStaticCardOverlay(
         { ...latestState, isDraggingPhoto: false, isExporting: true },
         assetsRef.current,
         hasSutonny,
+        scale
+      );
+      renderVideoFrameWithOverlay(
+        exportCanvas,
+        { ...latestState, isDraggingPhoto: false, isExporting: true },
+        assetsRef.current,
+        exportOverlayRef.current,
         scale
       );
 
@@ -953,12 +1021,12 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       }
 
       const fps = mobile ? 24 : 30;
-      const videoBitsPerSecond = mobile ? 2_200_000 : 6_000_000;
+      const videoBitsPerSecond = mobile ? 1_800_000 : 6_000_000;
       const canvasStream = exportCanvas.captureStream(fps);
       const canvasTracks = canvasStream.getVideoTracks();
 
-      const createRecorder = (tracksToUse, includeAudio) => {
-        const mimePick = pickSupportedVideoMime(includeAudio, mobile);
+      const createRecorder = (tracksToUse, includeAudio, useWebmFallback = forceWebm) => {
+        const mimePick = pickSupportedVideoMime(includeAudio, mobile, useWebmFallback);
         const stream = new MediaStream(tracksToUse);
         const opts = { videoBitsPerSecond };
         if (mimePick?.mime) opts.mimeType = mimePick.mime;
@@ -967,7 +1035,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         } catch {
           return {
             recorder: new MediaRecorder(stream),
-            mimePick: { mime: "", ext: mimePick?.ext || "webm" },
+            mimePick: { mime: "", ext: mimePick?.ext || (useWebmFallback ? "webm" : "mp4") },
           };
         }
       };
@@ -1007,6 +1075,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         vid.loop = prevLoop;
         vid.muted = prevMuted;
         recorderRef.current = null;
+        exportOverlayRef.current = null;
         if (exportCleanupRef.current === cleanup) {
           exportCleanupRef.current = null;
         }
@@ -1054,9 +1123,11 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
             return;
           }
 
-          const blobType = mimePickObj?.mime || rec.mimeType || "video/webm";
-          const ext = blobType.includes("mp4") ? "mp4" : "webm";
-          const blob = new Blob(chunks, { type: blobType });
+          const resolvedMime = rec.mimeType || mimePickObj?.mime || "video/mp4";
+          const isMp4 = resolvedMime.toLowerCase().includes("mp4");
+          const ext = isMp4 ? "mp4" : "webm";
+          const cleanBlobType = isMp4 ? "video/mp4" : "video/webm";
+          const blob = new Blob(chunks, { type: cleanBlobType });
           const blobUrl = URL.createObjectURL(blob);
           const now = new Date();
           const stamp = [
@@ -1072,7 +1143,14 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
 
           exportedVideoUrlRef.current = blobUrl;
-          setExportedVideo({ url: blobUrl, filename, sizeMb, blob, mimeType: blobType });
+          setExportedVideo({
+            url: blobUrl,
+            filename,
+            sizeMb,
+            blob,
+            mimeType: cleanBlobType,
+            ext,
+          });
           setExportProgress(100);
 
           if (!mobile) {
@@ -1100,43 +1178,52 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         clearReadyWaiters();
 
         // Draw the first real decoded video frame cleanly BEFORE starting MediaRecorder
-        const { state: curState, sutonnyInstalled: curHasSutonny } =
-          latestRenderStateRef.current;
-        renderCard(
+        const { state: curState } = latestRenderStateRef.current;
+        renderVideoFrameWithOverlay(
           exportCanvas,
           { ...curState, isDraggingPhoto: false, isExporting: true },
           assetsRef.current,
-          curHasSutonny,
+          exportOverlayRef.current,
           scale
         );
 
         try {
-          recorder.start(250);
+          recorder.start(1000);
         } catch {
           if (audioTracks.length > 0) {
             try {
               chunks.length = 0;
               vid.muted = true;
-              recInfo = createRecorder(canvasTracks, false);
+              recInfo = createRecorder(canvasTracks, false, forceWebm);
               recorder = recInfo.recorder;
               activeMime = recInfo.mimePick;
               attachRecorderHandlers(recorder, activeMime);
               recorderRef.current = recorder;
-              recorder.start(250);
-            } catch {
-              exportCancelRef.current = true;
-              vid.pause();
-              cleanup();
-              setExportError("ভিডিও রেকর্ডার শুরু করা যায়নি। Chrome বা Safari ব্যবহার করুন।");
+              recorder.start(1000);
               return;
+            } catch {
+              // fall through to WebM fallback
             }
-          } else {
-            exportCancelRef.current = true;
-            vid.pause();
-            cleanup();
-            setExportError("ভিডিও রেকর্ডার শুরু করা যায়নি। Chrome বা Safari ব্যবহার করুন।");
-            return;
           }
+          if (!forceWebm) {
+            try {
+              chunks.length = 0;
+              vid.muted = true;
+              recInfo = createRecorder(canvasTracks, false, true);
+              recorder = recInfo.recorder;
+              activeMime = recInfo.mimePick;
+              attachRecorderHandlers(recorder, activeMime);
+              recorderRef.current = recorder;
+              recorder.start(1000);
+              return;
+            } catch {
+              // fall through to error below
+            }
+          }
+          exportCancelRef.current = true;
+          vid.pause();
+          cleanup();
+          setExportError("ভিডিও রেকর্ডার শুরু করা যায়নি। Chrome বা Safari ব্যবহার করুন।");
         }
       };
 
@@ -2346,13 +2433,13 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={() => handleDownloadVideo(false)}
+                  onClick={() => handleDownloadVideo(false, false)}
                 >
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                     <polygon points="23 7 16 12 23 17 23 7" />
                     <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
                   </svg>
-                  ভিডিও কার্ড তৈরি ও ডাউনলোড করুন
+                  ভিডিও কার্ড তৈরি ও ডাউনলোড করুন (MP4)
                 </button>
               )}
               {exportedVideo && !exportingVideo && (
@@ -2362,7 +2449,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   style={{ border: "none", cursor: "pointer", width: "100%", fontFamily: "inherit" }}
                   onClick={() => setExportModalOpen(true)}
                 >
-                  তৈরি ভিডিও সেভ / শেয়ার করুন ({exportedVideo.sizeMb} MB)
+                  তৈরি ভিডিও সেভ / শেয়ার করুন ({(exportedVideo.ext || "mp4").toUpperCase()} • {exportedVideo.sizeMb} MB)
                 </button>
               )}
               <button
@@ -2400,7 +2487,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 : exportError
                 ? "ভিডিও রেন্ডার হয়নি"
                 : exportedVideo
-                ? `ভিডিও প্রস্তুত (${exportedVideo.sizeMb} MB)`
+                ? `ভিডিও প্রস্তুত (${(exportedVideo.ext || "mp4").toUpperCase()} • ${exportedVideo.sizeMb} MB)`
                 : "ভিডিও কার্ড এক্সপোর্ট"}
             </span>
             {!exportingVideo && (
@@ -2450,18 +2537,25 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={() => handleDownloadVideo(true)}
+                  onClick={() => handleDownloadVideo(true, false)}
                 >
-                  অডিও ছাড়া আবার চেষ্টা করুন
+                  অডিও ছাড়া MP4 চেষ্টা করুন
                 </button>
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={() => setExportModalOpen(false)}
+                  onClick={() => handleDownloadVideo(true, true)}
                 >
-                  বন্ধ করুন
+                  WebM ফরম্যাটে চেষ্টা করুন
                 </button>
               </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setExportModalOpen(false)}
+              >
+                বন্ধ করুন
+              </button>
             </>
           )}
 
@@ -2478,7 +2572,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 download={exportedVideo.filename}
                 className="btn-success-link"
               >
-                ভিডিও ডাউনলোড / সেভ করুন
+                ভিডিও ডাউনলোড / সেভ করুন (.{(exportedVideo.ext || "mp4").toUpperCase()})
               </a>
               <div className="two-col">
                 {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
@@ -2503,7 +2597,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         </div>
       </div>
 
-      {/* Offscreen 1x1 video element (NOT display:none so mobile GPUs decode frames cleanly) */}
+      {/* Offscreen 16x16 video element (NOT display:none or 1x1 occluded so Android GPUs do not throttle decoding) */}
       <video
         ref={videoElRef}
         playsInline
@@ -2512,11 +2606,11 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           position: "fixed",
           left: 0,
           top: 0,
-          width: "1px",
-          height: "1px",
-          opacity: 0.001,
+          width: "16px",
+          height: "16px",
+          opacity: 0.01,
           pointerEvents: "none",
-          zIndex: -1,
+          zIndex: 0,
         }}
       />
 
