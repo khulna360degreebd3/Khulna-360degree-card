@@ -870,72 +870,110 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled, mediaType = "photo
     state.showFooterCenter !== false ||
     state.showFooterRight !== false;
   const clipBottom = hasFooter ? 992 : CARD_HEIGHT_NO_AD;
-  let zoneTop = panelTop + 14;
+  const zoneTop = panelTop + 26;
   const zoneBottom = hasFooter ? 984 : 1058;
+  const maxTextW = 996;
+  const offsetY = Math.max(-80, Math.min(80, Number(state.headlineOffsetY) || 0));
+  const align = state.headlineAlign || "center";
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, panelTop, CARD_WIDTH, Math.max(40, clipBottom - panelTop));
   ctx.clip();
 
+  // Measure optional sub-headline first so it stays cleanly grouped above the main headline
   const subTrimmed = String(state.subHeadline || "").trim();
+  let subInfo = null;
+  let subSize = 30;
+  let subLines = [];
+  let subLineH = 0;
+  let subBlockH = 0;
   if (subTrimmed) {
-    const subInfo = resolveFontAndText(subTrimmed, state.subFont, sutonnyInstalled);
-    const subSize = Math.max(18, Math.min(72, Number(state.subFontSize) || 30));
+    subInfo = resolveFontAndText(subTrimmed, state.subFont, sutonnyInstalled);
+    subSize = Math.max(18, Math.min(72, Number(state.subFontSize) || 30));
     ctx.save();
     ctx.font = `${subInfo.subWeight} ${subSize}px ${subInfo.fontFamily}`;
-    const subLines = wrapStyledLines(
+    subLines = wrapStyledLines(
       ctx,
       subInfo.text,
-      996,
+      maxTextW,
       state.subColor || "#FFE066",
       state.subColor || "#FFE066",
       false
-    );
-    const subLineH = Math.round(subSize * 1.22);
-    ctx.textAlign = "center";
+    ).slice(0, 2);
+    ctx.restore();
+    subLineH = Math.round(subSize * 1.24);
+    subBlockH = subLines.length * subLineH;
+  }
+
+  const drawSubLinesAt = (startY) => {
+    if (!subInfo || subLines.length === 0) return;
+    ctx.save();
+    ctx.font = `${subInfo.subWeight} ${subSize}px ${subInfo.fontFamily}`;
     ctx.textBaseline = "top";
     ctx.fillStyle = state.subColor || "#FFE066";
     ctx.shadowColor = "rgba(0, 0, 0, 0.32)";
     ctx.shadowBlur = 4;
     ctx.shadowOffsetY = 2;
-    for (const lineTokens of subLines.slice(0, 2)) {
+    let curY = startY;
+    const subX =
+      align === "left" ? 42 : align === "right" ? CARD_WIDTH - 42 : CARD_WIDTH / 2;
+    ctx.textAlign = align;
+    for (const lineTokens of subLines) {
       const lineStr = lineTokens.map((t) => t.word).join(" ");
-      ctx.fillText(lineStr, CARD_WIDTH / 2, zoneTop, 996);
-      zoneTop += subLineH;
+      ctx.fillText(lineStr, subX, curY, maxTextW);
+      curY += subLineH;
     }
     ctx.restore();
-    zoneTop += 6;
-  }
+  };
 
   // 4. Main Headline Zone
   const hlTrimmed = String(state.headline || "").trim();
   if (!hlTrimmed) {
+    if (subLines.length > 0) {
+      drawSubLinesAt(zoneTop + 4 + offsetY);
+    }
+    const placeholderTop = zoneTop + (subLines.length > 0 ? subBlockH + 14 : 0);
     ctx.save();
     ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
     ctx.font = '700 42px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("মূল শিরোনাম এখানে দেখানো হবে", CARD_WIDTH / 2, (zoneTop + zoneBottom) / 2);
+    ctx.fillText("মূল শিরোনাম এখানে দেখানো হবে", CARD_WIDTH / 2, (placeholderTop + zoneBottom) / 2);
     ctx.restore();
     ctx.restore();
     return 0;
   }
 
-  const hlInfo = resolveFontAndText(hlTrimmed, state.headlineFont, sutonnyInstalled);
-  const maxTextW = 996;
-  const availableH = Math.max(40, zoneBottom - zoneTop);
-  const layout = computeHeadlineLayout(ctx, hlInfo, state, maxTextW, availableH, 58);
+  const subGap = subLines.length > 0 ? 10 : 0;
+  const subReservedH = subLines.length > 0 ? subBlockH + subGap : 0;
+  const totalZoneH = Math.max(40, zoneBottom - zoneTop);
+  const hlAvailH = Math.max(40, totalZoneH - subReservedH);
 
-  const offsetY = Math.max(-80, Math.min(80, Number(state.headlineOffsetY) || 0));
-  const startY =
-    zoneTop + Math.max(0, Math.round((availableH - layout.blockHeight) / 2)) + offsetY;
-  const align = state.headlineAlign || "center";
+  const hlInfo = resolveFontAndText(hlTrimmed, state.headlineFont, sutonnyInstalled);
+  const layout = computeHeadlineLayout(ctx, hlInfo, state, maxTextW, hlAvailH, 58);
+
+  const combinedH = subReservedH + layout.blockHeight;
+  const blockStartY =
+    zoneTop + Math.max(0, Math.round((totalZoneH - combinedH) / 2)) + offsetY;
+
+  if (subLines.length > 0) {
+    drawSubLinesAt(blockStartY);
+  }
 
   ctx.save();
   ctx.font = `${hlInfo.headlineWeight} ${layout.hlSize}px ${hlInfo.fontFamily}`;
   applyHeadlineShadow(ctx, state);
-  drawAlignedHeadlineLines(ctx, layout.lines, startY, layout.lineHeight, maxTextW, align, 42, CARD_WIDTH - 42);
+  drawAlignedHeadlineLines(
+    ctx,
+    layout.lines,
+    blockStartY + subReservedH,
+    layout.lineHeight,
+    maxTextW,
+    align,
+    42,
+    CARD_WIDTH - 42
+  );
   ctx.restore();
   ctx.restore();
 
