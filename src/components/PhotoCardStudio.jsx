@@ -211,6 +211,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const exportCancelRef = useRef(false);
   const exportHasPlayedRef = useRef(false);
   const exportScaleRef = useRef(1);
+  const exportCleanupRef = useRef(null);
   const exportedVideoUrlRef = useRef("");
   const latestRenderStateRef = useRef({
     state: INITIAL_STATE,
@@ -406,7 +407,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       if (exportingVideo && exportCanvasRef.current) {
         renderCard(
           exportCanvasRef.current,
-          { ...state, isDraggingPhoto: false },
+          { ...state, isDraggingPhoto: false, isExporting: true },
           assetsRef.current,
           hasSutonny,
           exportScaleRef.current
@@ -474,6 +475,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         } catch {
           // ignore stop error
         }
+      } else if (typeof exportCleanupRef.current === "function") {
+        exportCleanupRef.current();
       }
       if (vid) {
         vid.pause();
@@ -803,8 +806,12 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       try {
         recorderRef.current.stop();
       } catch {
-        // ignore stop error
+        if (typeof exportCleanupRef.current === "function") {
+          exportCleanupRef.current();
+        }
       }
+    } else if (typeof exportCleanupRef.current === "function") {
+      exportCleanupRef.current();
     }
     setVideoPlaying(false);
     setExportingVideo(false);
@@ -883,10 +890,12 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       vid.pause();
       vid.loop = false;
       vid.playsInline = true;
-      try {
-        vid.currentTime = 0;
-      } catch {
-        // ignore if seek is not ready yet
+      if (vid.currentTime > 0.01) {
+        try {
+          vid.currentTime = 0;
+        } catch {
+          // ignore if seek is not ready yet
+        }
       }
 
       // Draw initial clean frame at export resolution BEFORE captureStream
@@ -894,7 +903,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         latestRenderStateRef.current;
       renderCard(
         exportCanvas,
-        { ...latestState, isDraggingPhoto: false },
+        { ...latestState, isDraggingPhoto: false, isExporting: true },
         assetsRef.current,
         hasSutonny,
         scale
@@ -970,20 +979,41 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       let recorder = recInfo.recorder;
       let activeMime = recInfo.mimePick;
       const chunks = [];
+      let recordingStarted = false;
+      let cleanedUp = false;
+      let readyIntervalId = null;
+      let readyTimeoutId = null;
 
-      const onPlaying = () => {
-        exportHasPlayedRef.current = true;
+      const clearReadyWaiters = () => {
+        if (readyIntervalId) {
+          clearInterval(readyIntervalId);
+          readyIntervalId = null;
+        }
+        if (readyTimeoutId) {
+          clearTimeout(readyTimeoutId);
+          readyTimeoutId = null;
+        }
+        vid.removeEventListener("seeked", onMediaReady);
+        vid.removeEventListener("loadeddata", onMediaReady);
+        vid.removeEventListener("timeupdate", onMediaReady);
       };
 
       const cleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        clearReadyWaiters();
         vid.removeEventListener("ended", onEnded);
         vid.removeEventListener("playing", onPlaying);
         vid.loop = prevLoop;
         vid.muted = prevMuted;
         recorderRef.current = null;
+        if (exportCleanupRef.current === cleanup) {
+          exportCleanupRef.current = null;
+        }
         canvasStream.getTracks().forEach((t) => t.stop());
         setExportingVideo(false);
       };
+      exportCleanupRef.current = cleanup;
 
       const onEnded = () => {
         if (!exportHasPlayedRef.current && vid.currentTime < 0.2) return;
@@ -994,6 +1024,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           } catch {
             // ignore
           }
+        } else if (!recordingStarted) {
+          cleanup();
         }
       };
 
@@ -1057,41 +1089,91 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         };
       };
 
-      attachRecorderHandlers(recorder, activeMime);
-      recorderRef.current = recorder;
-      vid.addEventListener("playing", onPlaying);
-      vid.addEventListener("ended", onEnded);
+      const startRecordingOnceReady = (allowSeekingFallback = false) => {
+        if (recordingStarted || cleanedUp || exportCancelRef.current) return;
+        const hasDecodedFrame =
+          vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0;
+        if (!hasDecodedFrame) return;
+        if (vid.seeking && !allowSeekingFallback) return;
 
-      // Start playback synchronously inside user tap gesture BEFORE/WITH recorder.start()
-      const startPlayPromise = vid.play();
+        recordingStarted = true;
+        clearReadyWaiters();
 
-      try {
-        recorder.start(250);
-      } catch {
-        if (audioTracks.length > 0) {
-          try {
-            chunks.length = 0;
-            vid.muted = true;
-            recInfo = createRecorder(canvasTracks, false);
-            recorder = recInfo.recorder;
-            activeMime = recInfo.mimePick;
-            attachRecorderHandlers(recorder, activeMime);
-            recorderRef.current = recorder;
-            recorder.start(250);
-          } catch {
+        // Draw the first real decoded video frame cleanly BEFORE starting MediaRecorder
+        const { state: curState, sutonnyInstalled: curHasSutonny } =
+          latestRenderStateRef.current;
+        renderCard(
+          exportCanvas,
+          { ...curState, isDraggingPhoto: false, isExporting: true },
+          assetsRef.current,
+          curHasSutonny,
+          scale
+        );
+
+        try {
+          recorder.start(250);
+        } catch {
+          if (audioTracks.length > 0) {
+            try {
+              chunks.length = 0;
+              vid.muted = true;
+              recInfo = createRecorder(canvasTracks, false);
+              recorder = recInfo.recorder;
+              activeMime = recInfo.mimePick;
+              attachRecorderHandlers(recorder, activeMime);
+              recorderRef.current = recorder;
+              recorder.start(250);
+            } catch {
+              exportCancelRef.current = true;
+              vid.pause();
+              cleanup();
+              setExportError("ভিডিও রেকর্ডার শুরু করা যায়নি। Chrome বা Safari ব্যবহার করুন।");
+              return;
+            }
+          } else {
             exportCancelRef.current = true;
             vid.pause();
             cleanup();
             setExportError("ভিডিও রেকর্ডার শুরু করা যায়নি। Chrome বা Safari ব্যবহার করুন।");
             return;
           }
-        } else {
-          exportCancelRef.current = true;
-          vid.pause();
-          cleanup();
-          setExportError("ভিডিও রেকর্ডার শুরু করা যায়নি। Chrome বা Safari ব্যবহার করুন।");
-          return;
         }
+      };
+
+      const onPlaying = () => {
+        exportHasPlayedRef.current = true;
+        startRecordingOnceReady(false);
+      };
+
+      const onMediaReady = () => {
+        startRecordingOnceReady(false);
+      };
+
+      attachRecorderHandlers(recorder, activeMime);
+      recorderRef.current = recorder;
+      vid.addEventListener("playing", onPlaying);
+      vid.addEventListener("seeked", onMediaReady);
+      vid.addEventListener("loadeddata", onMediaReady);
+      vid.addEventListener("timeupdate", onMediaReady);
+      vid.addEventListener("ended", onEnded);
+
+      // Start playback synchronously inside user tap gesture BEFORE waiting for first decoded frame
+      const startPlayPromise = vid.play();
+
+      // If frame is already decoded and not seeking, begin recording right away;
+      // otherwise poll briefly and fall back after 1200ms (only when readyState >= 2).
+      startRecordingOnceReady(false);
+      if (!recordingStarted && !cleanedUp && !exportCancelRef.current) {
+        readyIntervalId = setInterval(() => {
+          if (exportCancelRef.current) {
+            cleanup();
+            return;
+          }
+          startRecordingOnceReady(false);
+        }, 50);
+        readyTimeoutId = setTimeout(() => {
+          startRecordingOnceReady(true);
+        }, 1200);
       }
 
       if (startPlayPromise && typeof startPlayPromise.catch === "function") {
@@ -1100,6 +1182,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           vid.play()
             .then(() => {
               exportHasPlayedRef.current = true;
+              startRecordingOnceReady(false);
             })
             .catch(() => {
               exportCancelRef.current = true;
@@ -1125,7 +1208,22 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const handleDownloadPng = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const { state: latestState, sutonnyInstalled: hasSutonny } =
+      latestRenderStateRef.current;
+    const needsCleanRender = !String(latestState.headline || "").trim() || latestState.isDraggingPhoto;
+    if (needsCleanRender) {
+      renderCard(
+        canvas,
+        { ...latestState, isDraggingPhoto: false, isExporting: true },
+        assetsRef.current,
+        hasSutonny,
+        1
+      );
+    }
     canvas.toBlob((blob) => {
+      if (needsCleanRender) {
+        renderCard(canvas, latestState, assetsRef.current, hasSutonny, 1);
+      }
       if (!blob) {
         showToast("কার্ড এক্সপোর্ট করা যায়নি!");
         return;

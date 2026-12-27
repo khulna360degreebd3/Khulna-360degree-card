@@ -635,7 +635,12 @@ function drawCoverImage(
     : Boolean(media && media.complete && iw > 0);
 
   if (!ready) {
-    if (placeholderType === "video") {
+    const hasVideoSource =
+      isVideo && Boolean(media && (media.src || media.currentSrc));
+    if (hasVideoSource || placeholderType === "video-export") {
+      ctx.fillStyle = "#0F172A";
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+    } else if (placeholderType === "video") {
       drawEmptyVideoPlaceholder(ctx, boxX, boxY, boxW, boxH);
     } else {
       drawEmptyPhotoPlaceholder(ctx, boxX, boxY, boxW, boxH);
@@ -850,7 +855,7 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled, mediaType = "photo
     state.offsetY,
     state.photoFitMode || "cover",
     Boolean(state.photoFlipX),
-    mediaType
+    state.isExporting && mediaType === "video" ? "video-export" : mediaType
   );
   if (state.isDraggingPhoto === true) {
     drawPhotoDragGuide(ctx, photoX, photoY, photoW, photoH, false);
@@ -933,14 +938,16 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled, mediaType = "photo
     if (subLines.length > 0) {
       drawSubLinesAt(zoneTop + 4 + offsetY);
     }
-    const placeholderTop = zoneTop + (subLines.length > 0 ? subBlockH + 14 : 0);
-    ctx.save();
-    ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
-    ctx.font = '700 42px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("মূল শিরোনাম এখানে দেখানো হবে", CARD_WIDTH / 2, (placeholderTop + zoneBottom) / 2);
-    ctx.restore();
+    if (!state.isExporting) {
+      const placeholderTop = zoneTop + (subLines.length > 0 ? subBlockH + 14 : 0);
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+      ctx.font = '700 42px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("মূল শিরোনাম এখানে দেখানো হবে", CARD_WIDTH / 2, (placeholderTop + zoneBottom) / 2);
+      ctx.restore();
+    }
     ctx.restore();
     return 0;
   }
