@@ -117,25 +117,63 @@ function isMobileDevice() {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
 }
 
-function pickSupportedVideoMime(hasAudio) {
+function isIosDevice() {
+  if (typeof navigator === "undefined") return false;
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+}
+
+function pickSupportedVideoMime(hasAudio, mobile) {
   if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) {
     return null;
   }
-  const candidates = hasAudio
-    ? [
-        { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
-        { mime: "video/mp4", ext: "mp4" },
-        { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
-        { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
-        { mime: "video/webm", ext: "webm" },
-      ]
-    : [
-        { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
-        { mime: "video/mp4", ext: "mp4" },
-        { mime: "video/webm;codecs=vp8", ext: "webm" },
-        { mime: "video/webm;codecs=vp9", ext: "webm" },
-        { mime: "video/webm", ext: "webm" },
-      ];
+  const ios = isIosDevice();
+  let candidates;
+  if (ios) {
+    candidates = hasAudio
+      ? [
+          { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
+          { mime: "video/mp4", ext: "mp4" },
+          { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+          { mime: "video/webm", ext: "webm" },
+        ]
+      : [
+          { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+          { mime: "video/mp4", ext: "mp4" },
+          { mime: "video/webm;codecs=vp8", ext: "webm" },
+          { mime: "video/webm", ext: "webm" },
+        ];
+  } else if (mobile) {
+    // Android Chrome reliably encodes WebM VP8; hardware H.264 often outputs 0 bytes on square canvases
+    candidates = hasAudio
+      ? [
+          { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+          { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+          { mime: "video/webm", ext: "webm" },
+          { mime: "video/mp4", ext: "mp4" },
+        ]
+      : [
+          { mime: "video/webm;codecs=vp8", ext: "webm" },
+          { mime: "video/webm;codecs=vp9", ext: "webm" },
+          { mime: "video/webm", ext: "webm" },
+          { mime: "video/mp4", ext: "mp4" },
+        ];
+  } else {
+    candidates = hasAudio
+      ? [
+          { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
+          { mime: "video/webm;codecs=vp8,opus", ext: "webm" },
+          { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", ext: "mp4" },
+          { mime: "video/webm", ext: "webm" },
+          { mime: "video/mp4", ext: "mp4" },
+        ]
+      : [
+          { mime: "video/webm;codecs=vp9", ext: "webm" },
+          { mime: "video/webm;codecs=vp8", ext: "webm" },
+          { mime: "video/mp4;codecs=avc1.42E01E", ext: "mp4" },
+          { mime: "video/webm", ext: "webm" },
+          { mime: "video/mp4", ext: "mp4" },
+        ];
+  }
   for (const c of candidates) {
     if (MediaRecorder.isTypeSupported(c.mime)) return c;
   }
@@ -158,8 +196,11 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const [exportingVideo, setExportingVideo] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportedVideo, setExportedVideo] = useState(null);
+  const [exportError, setExportError] = useState("");
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   const canvasRef = useRef(null);
+  const exportCanvasRef = useRef(null);
   const photoInputRef = useRef(null);
   const videoInputRef = useRef(null);
   const videoElRef = useRef(null);
@@ -168,6 +209,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const audioBridgeRef = useRef(null);
   const recorderRef = useRef(null);
   const exportCancelRef = useRef(false);
+  const exportHasPlayedRef = useRef(false);
+  const exportScaleRef = useRef(1);
   const exportedVideoUrlRef = useRef("");
   const latestRenderStateRef = useRef({
     state: INITIAL_STATE,
@@ -346,26 +389,32 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     }
   }, [cardState.videoAudioEnabled]);
 
-  // Live 30-60fps animation loop while video is playing or exporting
+  // Live animation loop while video is playing or exporting (rAF + 40ms interval fallback for mobile)
   useEffect(() => {
     if (cardState.mode !== "video" || (!videoPlaying && !exportingVideo)) {
       return;
     }
     let rafId = 0;
     let lastUiUpdate = 0;
+    let stopped = false;
 
-    const tick = (ts) => {
-      const canvas = canvasRef.current;
+    const drawFrame = (ts) => {
+      if (stopped) return;
       const vid = videoElRef.current;
-      if (canvas) {
-        const { state, sutonnyInstalled: hasSutonny } = latestRenderStateRef.current;
+      const { state, sutonnyInstalled: hasSutonny } = latestRenderStateRef.current;
+
+      if (exportingVideo && exportCanvasRef.current) {
         renderCard(
-          canvas,
-          exportingVideo ? { ...state, isDraggingPhoto: false } : state,
+          exportCanvasRef.current,
+          { ...state, isDraggingPhoto: false },
           assetsRef.current,
-          hasSutonny
+          hasSutonny,
+          exportScaleRef.current
         );
+      } else if (canvasRef.current) {
+        renderCard(canvasRef.current, state, assetsRef.current, hasSutonny, 1);
       }
+
       if (vid && ts - lastUiUpdate >= 100) {
         lastUiUpdate = ts;
         setVideoCurrentTime(vid.currentTime || 0);
@@ -373,26 +422,45 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           setExportProgress(Math.min(99, Math.round((vid.currentTime / vid.duration) * 100)));
         }
       }
-      if (
-        exportingVideo &&
-        vid &&
-        recorderRef.current &&
-        recorderRef.current.state !== "inactive" &&
-        (vid.ended || (vid.duration > 0 && vid.currentTime >= vid.duration - 0.05 && vid.paused))
-      ) {
-        setExportProgress(100);
-        try {
-          recorderRef.current.stop();
-        } catch {
-          // ignore stop error
+
+      if (exportingVideo && vid) {
+        if (!vid.paused && vid.currentTime > 0.15) {
+          exportHasPlayedRef.current = true;
         }
-        return;
+        if (
+          exportHasPlayedRef.current &&
+          recorderRef.current &&
+          recorderRef.current.state !== "inactive" &&
+          (vid.ended || (vid.duration > 0 && vid.currentTime >= vid.duration - 0.06 && vid.paused))
+        ) {
+          setExportProgress(100);
+          try {
+            recorderRef.current.stop();
+          } catch {
+            // ignore stop error
+          }
+          stopped = true;
+          return;
+        }
       }
-      rafId = requestAnimationFrame(tick);
+    };
+
+    const tick = (ts) => {
+      if (stopped) return;
+      drawFrame(ts);
+      if (!stopped) rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    const intervalId = exportingVideo
+      ? setInterval(() => drawFrame(performance.now()), 40)
+      : null;
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(rafId);
+      if (intervalId) clearInterval(intervalId);
+    };
   }, [cardState.mode, videoPlaying, exportingVideo]);
 
   // Clean up object URLs and pause video on unmount
@@ -741,6 +809,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     setVideoPlaying(false);
     setExportingVideo(false);
     setExportProgress(0);
+    setExportError("");
+    setExportModalOpen(false);
     showToast("ভিডিও এক্সপোর্ট বাতিল করা হয়েছে");
   }, [showToast]);
 
@@ -750,13 +820,15 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       exportedVideoUrlRef.current = "";
     }
     setExportedVideo(null);
+    setExportError("");
+    setExportModalOpen(false);
   }, []);
 
   const handleShareExportedVideo = useCallback(async () => {
     if (!exportedVideo?.blob) return;
     try {
       const file = new File([exportedVideo.blob], exportedVideo.filename, {
-        type: exportedVideo.mimeType || "video/mp4",
+        type: exportedVideo.mimeType || "video/webm",
       });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], title: exportedVideo.filename });
@@ -768,246 +840,287 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     }
   }, [exportedVideo, showToast]);
 
-  const handleDownloadVideo = useCallback(() => {
-    const canvas = canvasRef.current;
-    const vid = videoElRef.current;
-    if (!canvas || !vid || !videoMeta.url) {
-      showToast("ডাউনলোড করার আগে একটি ভিডিও আপলোড করুন।");
-      return;
-    }
-    if (typeof MediaRecorder === "undefined" || typeof canvas.captureStream !== "function") {
-      showToast("আপনার ব্রাউজারে ভিডিও এক্সপোর্ট সাপোর্টেড নয়। Chrome বা Safari ব্যবহার করুন।");
-      return;
-    }
-
-    const mobile = isMobileDevice();
-    if (exportedVideoUrlRef.current) {
-      URL.revokeObjectURL(exportedVideoUrlRef.current);
-      exportedVideoUrlRef.current = "";
-    }
-    setExportedVideo(null);
-    exportCancelRef.current = false;
-    setIsDraggingPhoto(false);
-    setExportingVideo(true);
-    setExportProgress(0);
-    setVideoPlaying(false);
-
-    const prevLoop = vid.loop;
-    const prevMuted = vid.muted;
-    vid.pause();
-    vid.loop = false;
-    vid.playsInline = true;
-    try {
-      vid.currentTime = 0;
-    } catch {
-      // ignore if seek is not ready yet
-    }
-
-    // Set up & resume AudioContext synchronously inside user gesture for mobile autoplay compliance
-    let audioTracks = [];
-    if (cardState.videoAudioEnabled) {
-      vid.muted = false;
-      try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          if (!audioBridgeRef.current || audioBridgeRef.current.el !== vid) {
-            const ctx = new AudioCtx();
-            const source = ctx.createMediaElementSource(vid);
-            const dest = ctx.createMediaStreamDestination();
-            source.connect(dest);
-            source.connect(ctx.destination);
-            audioBridgeRef.current = { el: vid, ctx, dest };
-          }
-          if (audioBridgeRef.current.ctx.state === "suspended") {
-            audioBridgeRef.current.ctx.resume().catch(() => {});
-          }
-          audioTracks = audioBridgeRef.current.dest.stream.getAudioTracks();
-        }
-      } catch {
-        audioTracks = [];
+  const handleDownloadVideo = useCallback(
+    (forceMute = false) => {
+      const exportCanvas = exportCanvasRef.current || canvasRef.current;
+      const vid = videoElRef.current;
+      if (!exportCanvas || !vid || !videoMeta.url) {
+        showToast("ডাউনলোড করার আগে একটি ভিডিও আপলোড করুন।");
+        return;
       }
-    } else {
-      vid.muted = true;
-    }
-
-    // Start video playback synchronously inside tap gesture (critical on iOS Safari & Android Chrome)
-    const startPlayPromise = vid.play();
-
-    // Draw fresh frame without drag guide immediately
-    const { state: latestState, sutonnyInstalled: hasSutonny } = latestRenderStateRef.current;
-    renderCard(canvas, { ...latestState, isDraggingPhoto: false }, assetsRef.current, hasSutonny);
-
-    const fps = mobile ? 25 : 30;
-    const videoBitsPerSecond = mobile ? 2_800_000 : 6_000_000;
-    const canvasStream = canvas.captureStream(fps);
-
-    // Fallback to video.captureStream() audio tracks if AudioContext returned none
-    if (cardState.videoAudioEnabled && audioTracks.length === 0) {
-      try {
-        const vidStream =
-          typeof vid.captureStream === "function"
-            ? vid.captureStream()
-            : typeof vid.mozCaptureStream === "function"
-            ? vid.mozCaptureStream()
-            : null;
-        if (vidStream) {
-          audioTracks = vidStream.getAudioTracks();
-        }
-      } catch {
-        audioTracks = [];
+      if (
+        typeof MediaRecorder === "undefined" ||
+        typeof exportCanvas.captureStream !== "function"
+      ) {
+        setExportError(
+          "আপনার ব্রাউজারে ভিডিও রেন্ডার সাপোর্টেড নয়। Chrome বা Safari-এর নতুন ভার্সন ব্যবহার করুন।"
+        );
+        setExportModalOpen(true);
+        return;
       }
-    }
 
-    const createRecorder = (tracksToUse, includeAudio) => {
-      const mimePick = pickSupportedVideoMime(includeAudio);
-      const stream = new MediaStream(tracksToUse);
-      const opts = { videoBitsPerSecond };
-      if (mimePick?.mime) opts.mimeType = mimePick.mime;
+      const mobile = isMobileDevice();
+      const useAudio = !forceMute && Boolean(cardState.videoAudioEnabled);
+      const scale = mobile ? 720 / CARD_WIDTH : 1;
+      exportScaleRef.current = scale;
+
+      if (exportedVideoUrlRef.current) {
+        URL.revokeObjectURL(exportedVideoUrlRef.current);
+        exportedVideoUrlRef.current = "";
+      }
+      setExportedVideo(null);
+      setExportError("");
+      setExportModalOpen(true);
+      exportCancelRef.current = false;
+      exportHasPlayedRef.current = false;
+      setIsDraggingPhoto(false);
+      setExportingVideo(true);
+      setExportProgress(0);
+      setVideoPlaying(false);
+
+      const prevLoop = vid.loop;
+      const prevMuted = vid.muted;
+      vid.pause();
+      vid.loop = false;
+      vid.playsInline = true;
       try {
-        return { recorder: new MediaRecorder(stream, opts), mimePick };
+        vid.currentTime = 0;
       } catch {
-        return {
-          recorder: new MediaRecorder(stream),
-          mimePick: { mime: "", ext: mimePick?.ext || "webm" },
+        // ignore if seek is not ready yet
+      }
+
+      // Draw initial clean frame at export resolution BEFORE captureStream
+      const { state: latestState, sutonnyInstalled: hasSutonny } =
+        latestRenderStateRef.current;
+      renderCard(
+        exportCanvas,
+        { ...latestState, isDraggingPhoto: false },
+        assetsRef.current,
+        hasSutonny,
+        scale
+      );
+
+      // Only attach audio when requested and NOT forceMuted (prevents mobile audio-clock freeze)
+      let audioTracks = [];
+      if (useAudio) {
+        vid.muted = false;
+        try {
+          const vidStream =
+            typeof vid.captureStream === "function"
+              ? vid.captureStream()
+              : typeof vid.mozCaptureStream === "function"
+              ? vid.mozCaptureStream()
+              : null;
+          if (vidStream) {
+            audioTracks = vidStream.getAudioTracks();
+          }
+        } catch {
+          audioTracks = [];
+        }
+
+        if (audioTracks.length === 0 && !mobile) {
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              if (!audioBridgeRef.current || audioBridgeRef.current.el !== vid) {
+                const ctx = new AudioCtx();
+                const source = ctx.createMediaElementSource(vid);
+                const dest = ctx.createMediaStreamDestination();
+                source.connect(dest);
+                source.connect(ctx.destination);
+                audioBridgeRef.current = { el: vid, ctx, dest };
+              }
+              if (audioBridgeRef.current.ctx.state === "suspended") {
+                audioBridgeRef.current.ctx.resume().catch(() => {});
+              }
+              audioTracks = audioBridgeRef.current.dest.stream.getAudioTracks();
+            }
+          } catch {
+            audioTracks = [];
+          }
+        }
+      } else {
+        vid.muted = true;
+      }
+
+      const fps = mobile ? 24 : 30;
+      const videoBitsPerSecond = mobile ? 2_200_000 : 6_000_000;
+      const canvasStream = exportCanvas.captureStream(fps);
+      const canvasTracks = canvasStream.getVideoTracks();
+
+      const createRecorder = (tracksToUse, includeAudio) => {
+        const mimePick = pickSupportedVideoMime(includeAudio, mobile);
+        const stream = new MediaStream(tracksToUse);
+        const opts = { videoBitsPerSecond };
+        if (mimePick?.mime) opts.mimeType = mimePick.mime;
+        try {
+          return { recorder: new MediaRecorder(stream, opts), mimePick };
+        } catch {
+          return {
+            recorder: new MediaRecorder(stream),
+            mimePick: { mime: "", ext: mimePick?.ext || "webm" },
+          };
+        }
+      };
+
+      let recInfo = createRecorder(
+        [...canvasTracks, ...audioTracks],
+        audioTracks.length > 0
+      );
+      let recorder = recInfo.recorder;
+      let activeMime = recInfo.mimePick;
+      const chunks = [];
+
+      const onPlaying = () => {
+        exportHasPlayedRef.current = true;
+      };
+
+      const cleanup = () => {
+        vid.removeEventListener("ended", onEnded);
+        vid.removeEventListener("playing", onPlaying);
+        vid.loop = prevLoop;
+        vid.muted = prevMuted;
+        recorderRef.current = null;
+        canvasStream.getTracks().forEach((t) => t.stop());
+        setExportingVideo(false);
+      };
+
+      const onEnded = () => {
+        if (!exportHasPlayedRef.current && vid.currentTime < 0.2) return;
+        setExportProgress(100);
+        if (recorder && recorder.state !== "inactive") {
+          try {
+            recorder.stop();
+          } catch {
+            // ignore
+          }
+        }
+      };
+
+      const attachRecorderHandlers = (rec, mimePickObj) => {
+        rec.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
         };
-      }
-    };
-
-    const canvasTracks = canvasStream.getVideoTracks();
-    let recInfo = createRecorder([...canvasTracks, ...audioTracks], audioTracks.length > 0);
-    let recorder = recInfo.recorder;
-    let activeMime = recInfo.mimePick;
-    const chunks = [];
-
-    const cleanup = () => {
-      vid.removeEventListener("ended", onEnded);
-      vid.loop = prevLoop;
-      vid.muted = prevMuted;
-      recorderRef.current = null;
-      canvasStream.getTracks().forEach((t) => t.stop());
-      setExportingVideo(false);
-    };
-
-    const onEnded = () => {
-      setExportProgress(100);
-      if (recorder && recorder.state !== "inactive") {
-        try {
-          recorder.stop();
-        } catch {
-          // ignore
-        }
-      }
-    };
-
-    const attachRecorderHandlers = (rec, mimePickObj) => {
-      rec.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-      };
-      rec.onerror = () => {
-        exportCancelRef.current = true;
-        vid.pause();
-        cleanup();
-        setExportProgress(0);
-        showToast("ভিডিও রেন্ডার করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।");
-      };
-      rec.onstop = () => {
-        const wasCancelled = exportCancelRef.current;
-        cleanup();
-        if (wasCancelled || chunks.length === 0) return;
-
-        const blobType = mimePickObj?.mime || rec.mimeType || "video/webm";
-        const ext = blobType.includes("mp4") ? "mp4" : "webm";
-        const blob = new Blob(chunks, { type: blobType });
-        const blobUrl = URL.createObjectURL(blob);
-        const now = new Date();
-        const stamp = [
-          now.getFullYear(),
-          String(now.getMonth() + 1).padStart(2, "0"),
-          String(now.getDate()).padStart(2, "0"),
-          "-",
-          String(now.getHours()).padStart(2, "0"),
-          String(now.getMinutes()).padStart(2, "0"),
-          String(now.getSeconds()).padStart(2, "0"),
-        ].join("");
-        const filename = `khulna-360degree-video-${stamp}.${ext}`;
-        const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
-
-        exportedVideoUrlRef.current = blobUrl;
-        setExportedVideo({ url: blobUrl, filename, sizeMb, blob, mimeType: blobType });
-        setExportProgress(0);
-
-        if (mobile) {
-          showToast("ভিডিও প্রস্তুত! নিচের 'ভিডিও সেভ করুন' বাটনে ট্যাপ করুন");
-        } else {
-          const a = document.createElement("a");
-          a.href = blobUrl;
-          a.download = filename;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          showToast("ভিডিও কার্ড ডাউনলোড হচ্ছে!");
-        }
-      };
-    };
-
-    attachRecorderHandlers(recorder, activeMime);
-    recorderRef.current = recorder;
-    vid.addEventListener("ended", onEnded);
-
-    try {
-      recorder.start(250);
-    } catch {
-      // Retry cleanly with video-only stream if mixed audio+video fails on mobile
-      if (audioTracks.length > 0) {
-        try {
-          chunks.length = 0;
-          recInfo = createRecorder(canvasTracks, false);
-          recorder = recInfo.recorder;
-          activeMime = recInfo.mimePick;
-          attachRecorderHandlers(recorder, activeMime);
-          recorderRef.current = recorder;
-          recorder.start(250);
-          showToast("অডিও ছাড়া ভিডিও রেন্ডার হচ্ছে (ব্রাউজার সীমাবদ্ধতা)");
-        } catch {
+        rec.onerror = () => {
           exportCancelRef.current = true;
           vid.pause();
           cleanup();
-          showToast("ভিডিও রেকর্ডার শুরু করা যায়নি।");
+          setExportProgress(0);
+          setExportError(
+            "মোবাইল ব্রাউজারে এই ফরম্যাটে রেন্ডার করা যায়নি। নিচের বাটনে 'অডিও ছাড়া আবার চেষ্টা করুন' ট্যাপ করুন।"
+          );
+        };
+        rec.onstop = () => {
+          const wasCancelled = exportCancelRef.current;
+          cleanup();
+          if (wasCancelled) return;
+          if (chunks.length === 0) {
+            setExportProgress(0);
+            setExportError(
+              "ভিডিও ফ্রেম রেকর্ড হয়নি (0 KB)। নিচের 'অডিও ছাড়া আবার চেষ্টা করুন' বাটনে ট্যাপ করুন।"
+            );
+            return;
+          }
+
+          const blobType = mimePickObj?.mime || rec.mimeType || "video/webm";
+          const ext = blobType.includes("mp4") ? "mp4" : "webm";
+          const blob = new Blob(chunks, { type: blobType });
+          const blobUrl = URL.createObjectURL(blob);
+          const now = new Date();
+          const stamp = [
+            now.getFullYear(),
+            String(now.getMonth() + 1).padStart(2, "0"),
+            String(now.getDate()).padStart(2, "0"),
+            "-",
+            String(now.getHours()).padStart(2, "0"),
+            String(now.getMinutes()).padStart(2, "0"),
+            String(now.getSeconds()).padStart(2, "0"),
+          ].join("");
+          const filename = `khulna-360degree-video-${stamp}.${ext}`;
+          const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
+
+          exportedVideoUrlRef.current = blobUrl;
+          setExportedVideo({ url: blobUrl, filename, sizeMb, blob, mimeType: blobType });
+          setExportProgress(100);
+
+          if (!mobile) {
+            const a = document.createElement("a");
+            a.href = blobUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast("ভিডিও কার্ড ডাউনলোড হচ্ছে!");
+          } else {
+            showToast("ভিডিও প্রস্তুত! 'ভিডিও সেভ করুন' বাটনে ট্যাপ করুন");
+          }
+        };
+      };
+
+      attachRecorderHandlers(recorder, activeMime);
+      recorderRef.current = recorder;
+      vid.addEventListener("playing", onPlaying);
+      vid.addEventListener("ended", onEnded);
+
+      // Start playback synchronously inside user tap gesture BEFORE/WITH recorder.start()
+      const startPlayPromise = vid.play();
+
+      try {
+        recorder.start(250);
+      } catch {
+        if (audioTracks.length > 0) {
+          try {
+            chunks.length = 0;
+            vid.muted = true;
+            recInfo = createRecorder(canvasTracks, false);
+            recorder = recInfo.recorder;
+            activeMime = recInfo.mimePick;
+            attachRecorderHandlers(recorder, activeMime);
+            recorderRef.current = recorder;
+            recorder.start(250);
+          } catch {
+            exportCancelRef.current = true;
+            vid.pause();
+            cleanup();
+            setExportError("ভিডিও রেকর্ডার শুরু করা যায়নি। Chrome বা Safari ব্যবহার করুন।");
+            return;
+          }
+        } else {
+          exportCancelRef.current = true;
+          vid.pause();
+          cleanup();
+          setExportError("ভিডিও রেকর্ডার শুরু করা যায়নি। Chrome বা Safari ব্যবহার করুন।");
           return;
         }
-      } else {
-        exportCancelRef.current = true;
-        vid.pause();
-        cleanup();
-        showToast("ভিডিও রেকর্ডার শুরু করা যায়নি।");
-        return;
       }
-    }
 
-    if (startPlayPromise && typeof startPlayPromise.catch === "function") {
-      startPlayPromise.catch(() => {
-        // Fallback: retry muted playback if mobile browser blocked unmuted autoplay
-        vid.muted = true;
-        vid.play()
-          .then(() => {
-            showToast("অডিও ছাড়া রেন্ডার হচ্ছে (মোবাইল অটোপ্লে নীতি)");
-          })
-          .catch(() => {
-            exportCancelRef.current = true;
-            if (recorder.state !== "inactive") {
-              try {
-                recorder.stop();
-              } catch {
+      if (startPlayPromise && typeof startPlayPromise.catch === "function") {
+        startPlayPromise.catch(() => {
+          vid.muted = true;
+          vid.play()
+            .then(() => {
+              exportHasPlayedRef.current = true;
+            })
+            .catch(() => {
+              exportCancelRef.current = true;
+              if (recorder && recorder.state !== "inactive") {
+                try {
+                  recorder.stop();
+                } catch {
+                  cleanup();
+                }
+              } else {
                 cleanup();
               }
-            } else {
-              cleanup();
-            }
-            showToast("ভিডিও প্লে করা যায়নি। আগে 'প্লে' বাটনে ট্যাপ করুন।");
-          });
-      });
-    }
-  }, [videoMeta.url, cardState.videoAudioEnabled, showToast]);
+              setExportError(
+                "ভিডিও অটো-প্লে ব্লক হয়েছে। আগে 'প্লে' বাটনে একবার ট্যাপ করে তারপর আবার চেষ্টা করুন।"
+              );
+            });
+        });
+      }
+    },
+    [videoMeta.url, cardState.videoAudioEnabled, showToast]
+  );
 
   const handleDownloadPng = () => {
     const canvas = canvasRef.current;
@@ -2123,77 +2236,35 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         <div className="sidebar-footer">
           {cardState.mode === "video" ? (
             <div className="sidebar-footer-stack">
-              {exportedVideo && !exportingVideo && (
-                <div className="exported-video-card">
-                  <div className="exported-video-head">
-                    <span>ভিডিও প্রস্তুত ({exportedVideo.sizeMb} MB)</span>
-                    <button
-                      type="button"
-                      className="exported-video-close"
-                      aria-label="বন্ধ করুন"
-                      onClick={clearExportedVideo}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <video
-                    controls
-                    playsInline
-                    src={exportedVideo.url}
-                    className="exported-video-preview"
-                  />
-                  <div className="exported-video-actions">
-                    <a
-                      href={exportedVideo.url}
-                      download={exportedVideo.filename}
-                      className="btn-success-link"
-                    >
-                      ভিডিও সেভ করুন
-                    </a>
-                    {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={handleShareExportedVideo}
-                      >
-                        শেয়ার / সেভ
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
               {exportingVideo ? (
-                <>
-                  <div className="video-progress-wrap">
-                    <div
-                      className="video-progress-bar"
-                      style={{ width: `${exportProgress}%` }}
-                    />
-                  </div>
-                  <div className="two-col">
-                    <button type="button" className="btn-primary" disabled>
-                      রেন্ডার হচ্ছে... {exportProgress}%
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-danger-outline"
-                      onClick={handleCancelVideoExport}
-                    >
-                      বাতিল
-                    </button>
-                  </div>
-                </>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => setExportModalOpen(true)}
+                >
+                  রেন্ডার হচ্ছে... {exportProgress}% (দেখুন)
+                </button>
               ) : (
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={handleDownloadVideo}
+                  onClick={() => handleDownloadVideo(false)}
                 >
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                     <polygon points="23 7 16 12 23 17 23 7" />
                     <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
                   </svg>
                   ভিডিও কার্ড তৈরি ও ডাউনলোড করুন
+                </button>
+              )}
+              {exportedVideo && !exportingVideo && (
+                <button
+                  type="button"
+                  className="btn-success-link"
+                  style={{ border: "none", cursor: "pointer", width: "100%", fontFamily: "inherit" }}
+                  onClick={() => setExportModalOpen(true)}
+                >
+                  তৈরি ভিডিও সেভ / শেয়ার করুন ({exportedVideo.sizeMb} MB)
                 </button>
               )}
               <button
@@ -2217,6 +2288,122 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           )}
         </div>
       </aside>
+
+      {/* Always-mounted Live Render & Download Modal (keeps exportCanvasRef ready synchronously on mobile tap) */}
+      <div
+        className={`video-export-modal${exportModalOpen ? " open" : ""}`}
+        aria-hidden={!exportModalOpen}
+      >
+        <div className="video-export-dialog">
+          <div className="exported-video-head">
+            <span>
+              {exportingVideo
+                ? `ভিডিও রেন্ডার হচ্ছে... ${exportProgress}%`
+                : exportError
+                ? "ভিডিও রেন্ডার হয়নি"
+                : exportedVideo
+                ? `ভিডিও প্রস্তুত (${exportedVideo.sizeMb} MB)`
+                : "ভিডিও কার্ড এক্সপোর্ট"}
+            </span>
+            {!exportingVideo && (
+              <button
+                type="button"
+                className="exported-video-close"
+                aria-label="বন্ধ করুন"
+                onClick={() => setExportModalOpen(false)}
+              >
+                ×
+              </button>
+            )}
+          </div>
+
+          <canvas
+            ref={exportCanvasRef}
+            className={`video-export-canvas${exportingVideo ? "" : " hidden"}`}
+            width={720}
+            height={720}
+          />
+
+          {exportingVideo && (
+            <>
+              <div className="video-progress-wrap">
+                <div
+                  className="video-progress-bar"
+                  style={{ width: `${exportProgress}%` }}
+                />
+              </div>
+              <div className="video-export-sub">
+                {formatVideoTime(videoCurrentTime)} / {formatVideoTime(videoMeta.duration)} — অনুগ্রহ করে স্ক্রিন খোলা রাখুন
+              </div>
+              <button
+                type="button"
+                className="btn-danger-outline"
+                onClick={handleCancelVideoExport}
+              >
+                রেন্ডার বাতিল করুন
+              </button>
+            </>
+          )}
+
+          {!exportingVideo && exportError && (
+            <>
+              <div className="video-export-error">{exportError}</div>
+              <div className="two-col">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => handleDownloadVideo(true)}
+                >
+                  অডিও ছাড়া আবার চেষ্টা করুন
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setExportModalOpen(false)}
+                >
+                  বন্ধ করুন
+                </button>
+              </div>
+            </>
+          )}
+
+          {!exportingVideo && !exportError && exportedVideo && (
+            <>
+              <video
+                controls
+                playsInline
+                src={exportedVideo.url}
+                className="video-export-preview"
+              />
+              <a
+                href={exportedVideo.url}
+                download={exportedVideo.filename}
+                className="btn-success-link"
+              >
+                ভিডিও ডাউনলোড / সেভ করুন
+              </a>
+              <div className="two-col">
+                {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleShareExportedVideo}
+                  >
+                    শেয়ার / গ্যালারিতে সেভ
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={clearExportedVideo}
+                >
+                  বন্ধ করুন
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
 
       {/* Offscreen 1x1 video element (NOT display:none so mobile GPUs decode frames cleanly) */}
       <video

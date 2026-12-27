@@ -980,13 +980,18 @@ function renderNewsCard(ctx, state, assets, sutonnyInstalled, mediaType = "photo
   return layout.hlSize;
 }
 
-export function renderCard(canvas, state, assets, sutonnyInstalled) {
+export function renderCard(canvas, state, assets, sutonnyInstalled, exportScale = 1) {
   if (!canvas) return { usedSutonnyFallback: false, computedHeadlineFontSize: 0 };
+  const safeScale = Math.max(0.25, Math.min(2, Number(exportScale) || 1));
   const cardHeight = state.selectedAdId === "none" ? CARD_HEIGHT_NO_AD : CARD_HEIGHT;
-  if (canvas.width !== CARD_WIDTH) canvas.width = CARD_WIDTH;
-  if (canvas.height !== cardHeight) canvas.height = cardHeight;
+  const targetW = Math.round(CARD_WIDTH * safeScale);
+  const targetH = Math.round(cardHeight * safeScale);
+  if (canvas.width !== targetW) canvas.width = targetW;
+  if (canvas.height !== targetH) canvas.height = targetH;
 
   const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.setTransform(safeScale, 0, 0, safeScale, 0, 0);
   ctx.clearRect(0, 0, CARD_WIDTH, cardHeight);
 
   ctx.fillStyle = "#8D0004";
@@ -1003,6 +1008,7 @@ export function renderCard(canvas, state, assets, sutonnyInstalled) {
 
   drawFooter(ctx, state, sutonnyInstalled, CARD_HEIGHT_NO_AD);
   drawCustomAdBanner(ctx, state, assets);
+  ctx.restore();
 
   const anySutonnySelected =
     state.subFont === "SutonnyMJ" ||
