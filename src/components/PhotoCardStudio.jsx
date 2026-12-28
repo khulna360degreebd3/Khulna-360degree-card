@@ -215,6 +215,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const [exportingVideo, setExportingVideo] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportedVideo, setExportedVideo] = useState(null);
+  const [exportedDuration, setExportedDuration] = useState(0);
   const [exportError, setExportError] = useState("");
   const [exportModalOpen, setExportModalOpen] = useState(false);
 
@@ -231,6 +232,8 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const exportHasPlayedRef = useRef(false);
   const exportScaleRef = useRef(1);
   const exportCleanupRef = useRef(null);
+  const exportStopRef = useRef(null);
+  const wakeLockRef = useRef(null);
   const previewOverlayRef = useRef(null);
   const exportOverlayRef = useRef(null);
   const exportedVideoUrlRef = useRef("");
@@ -434,6 +437,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     let lastUiUpdate = 0;
     let lastReportedPct = -1;
     let lastReportedSec = -1;
+    let lastResumeAttempt = 0;
     let stopped = false;
 
     const drawFrame = (ts, fromFallback = false) => {
@@ -446,18 +450,25 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         }
         if (
           exportHasPlayedRef.current &&
-          recorderRef.current &&
-          recorderRef.current.state !== "inactive" &&
-          (vid.ended || (vid.duration > 0 && vid.currentTime >= vid.duration - 0.06 && vid.paused))
+          (vid.ended || (vid.duration > 0 && vid.currentTime >= vid.duration - 0.05 && vid.paused))
         ) {
-          setExportProgress(100);
-          try {
-            recorderRef.current.stop();
-          } catch {
-            // ignore stop error
+          if (typeof exportStopRef.current === "function") {
+            exportStopRef.current();
           }
           stopped = true;
           return;
+        }
+        if (
+          exportHasPlayedRef.current &&
+          !exportCancelRef.current &&
+          vid.paused &&
+          !vid.ended &&
+          vid.duration > 0 &&
+          vid.currentTime < vid.duration - 0.25 &&
+          ts - lastResumeAttempt >= 1000
+        ) {
+          lastResumeAttempt = ts;
+          vid.play().catch(() => {});
         }
       }
 
@@ -883,16 +894,6 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     showToast("ভিডিও এক্সপোর্ট বাতিল করা হয়েছে");
   }, [showToast]);
 
-  const clearExportedVideo = useCallback(() => {
-    if (exportedVideoUrlRef.current) {
-      URL.revokeObjectURL(exportedVideoUrlRef.current);
-      exportedVideoUrlRef.current = "";
-    }
-    setExportedVideo(null);
-    setExportError("");
-    setExportModalOpen(false);
-  }, []);
-
   const handleShareExportedVideo = useCallback(async () => {
     if (!exportedVideo?.blob) return;
     try {
@@ -938,6 +939,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         exportedVideoUrlRef.current = "";
       }
       setExportedVideo(null);
+      setExportedDuration(0);
       setExportError("");
       setExportModalOpen(true);
       exportCancelRef.current = false;
@@ -946,6 +948,20 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       setExportingVideo(true);
       setExportProgress(0);
       setVideoPlaying(false);
+
+      // Keep phone screen awake during export so the browser doesn't sleep/cut rendering short
+      if (typeof navigator !== "undefined" && navigator.wakeLock?.request) {
+        navigator.wakeLock
+          .request("screen")
+          .then((sentinel) => {
+            if (exportCancelRef.current) {
+              sentinel.release().catch(() => {});
+            } else {
+              wakeLockRef.current = sentinel;
+            }
+          })
+          .catch(() => {});
+      }
 
       const prevLoop = vid.loop;
       const prevMuted = vid.muted;
@@ -1021,7 +1037,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       }
 
       const fps = mobile ? 24 : 30;
-      const videoBitsPerSecond = mobile ? 1_800_000 : 6_000_000;
+      const videoBitsPerSecond = mobile ? 1_400_000 : 6_000_000;
       const canvasStream = exportCanvas.captureStream(fps);
       const canvasTracks = canvasStream.getVideoTracks();
 
@@ -1048,9 +1064,11 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       let activeMime = recInfo.mimePick;
       const chunks = [];
       let recordingStarted = false;
+      let stoppingStarted = false;
       let cleanedUp = false;
       let readyIntervalId = null;
       let readyTimeoutId = null;
+      let stopTimerId = null;
 
       const clearReadyWaiters = () => {
         if (readyIntervalId) {
@@ -1070,6 +1088,10 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         if (cleanedUp) return;
         cleanedUp = true;
         clearReadyWaiters();
+        if (stopTimerId) {
+          clearTimeout(stopTimerId);
+          stopTimerId = null;
+        }
         vid.removeEventListener("ended", onEnded);
         vid.removeEventListener("playing", onPlaying);
         vid.loop = prevLoop;
@@ -1079,23 +1101,51 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
         if (exportCleanupRef.current === cleanup) {
           exportCleanupRef.current = null;
         }
+        if (exportStopRef.current === requestStopRecording) {
+          exportStopRef.current = null;
+        }
+        if (wakeLockRef.current) {
+          wakeLockRef.current.release().catch(() => {});
+          wakeLockRef.current = null;
+        }
         canvasStream.getTracks().forEach((t) => t.stop());
         setExportingVideo(false);
       };
       exportCleanupRef.current = cleanup;
 
+      const requestStopRecording = () => {
+        if (stoppingStarted || cleanedUp || exportCancelRef.current) return;
+        stoppingStarted = true;
+        setExportProgress(100);
+        const { state: endState } = latestRenderStateRef.current;
+        renderVideoFrameWithOverlay(
+          exportCanvas,
+          { ...endState, isDraggingPhoto: false, isExporting: true },
+          assetsRef.current,
+          exportOverlayRef.current,
+          scale
+        );
+        if (!recordingStarted || !recorder || recorder.state === "inactive") {
+          cleanup();
+          return;
+        }
+        stopTimerId = setTimeout(() => {
+          stopTimerId = null;
+          if (cleanedUp || exportCancelRef.current) return;
+          if (recorder && recorder.state !== "inactive") {
+            try {
+              recorder.stop();
+            } catch {
+              cleanup();
+            }
+          }
+        }, 350);
+      };
+      exportStopRef.current = requestStopRecording;
+
       const onEnded = () => {
         if (!exportHasPlayedRef.current && vid.currentTime < 0.2) return;
-        setExportProgress(100);
-        if (recorder && recorder.state !== "inactive") {
-          try {
-            recorder.stop();
-          } catch {
-            // ignore
-          }
-        } else if (!recordingStarted) {
-          cleanup();
-        }
+        requestStopRecording();
       };
 
       const attachRecorderHandlers = (rec, mimePickObj) => {
@@ -1187,8 +1237,9 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           scale
         );
 
+        // Start WITHOUT timeslice so Chromium produces a complete non-fragmented MP4 (ftyp + moov + mdat)
         try {
-          recorder.start(1000);
+          recorder.start();
         } catch {
           if (audioTracks.length > 0) {
             try {
@@ -1199,7 +1250,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
               activeMime = recInfo.mimePick;
               attachRecorderHandlers(recorder, activeMime);
               recorderRef.current = recorder;
-              recorder.start(1000);
+              recorder.start();
               return;
             } catch {
               // fall through to WebM fallback
@@ -1214,7 +1265,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
               activeMime = recInfo.mimePick;
               attachRecorderHandlers(recorder, activeMime);
               recorderRef.current = recorder;
-              recorder.start(1000);
+              recorder.start();
               return;
             } catch {
               // fall through to error below
@@ -2487,7 +2538,9 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 : exportError
                 ? "ভিডিও রেন্ডার হয়নি"
                 : exportedVideo
-                ? `ভিডিও প্রস্তুত (${(exportedVideo.ext || "mp4").toUpperCase()} • ${exportedVideo.sizeMb} MB)`
+                ? exportedDuration > 0
+                  ? `ভিডিও প্রস্তুত (${(exportedVideo.ext || "mp4").toUpperCase()} • ${formatVideoTime(exportedDuration)} • ${exportedVideo.sizeMb} MB)`
+                  : `ভিডিও প্রস্তুত (${(exportedVideo.ext || "mp4").toUpperCase()} • ${exportedVideo.sizeMb} MB)`
                 : "ভিডিও কার্ড এক্সপোর্ট"}
             </span>
             {!exportingVideo && (
@@ -2566,7 +2619,38 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 playsInline
                 src={exportedVideo.url}
                 className="video-export-preview"
+                onLoadedMetadata={(e) => {
+                  const d = e.currentTarget.duration;
+                  if (Number.isFinite(d) && d > 0) {
+                    setExportedDuration(d);
+                  }
+                }}
               />
+              {exportedDuration > 0 &&
+                videoMeta.duration >= 5 &&
+                exportedDuration < videoMeta.duration - 2.5 && (
+                  <>
+                    <div className="video-export-warn">
+                      ভিডিওটি পুরো হয়নি ({formatVideoTime(exportedDuration)} / {formatVideoTime(videoMeta.duration)})। ফোনের হার্ডওয়্যার এনকোডার মাঝপথে থেমে গেলে নিচের অপশন দিয়ে আবার চেষ্টা করুন।
+                    </div>
+                    <div className="two-col">
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => handleDownloadVideo(true, false)}
+                      >
+                        অডিও ছাড়া MP4 চেষ্টা করুন
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => handleDownloadVideo(true, true)}
+                      >
+                        WebM ফরম্যাটে চেষ্টা করুন
+                      </button>
+                    </div>
+                  </>
+                )}
               <a
                 href={exportedVideo.url}
                 download={exportedVideo.filename}
@@ -2587,7 +2671,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={clearExportedVideo}
+                  onClick={() => setExportModalOpen(false)}
                 >
                   বন্ধ করুন
                 </button>
