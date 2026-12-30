@@ -222,28 +222,8 @@ function drawTopLeftLogo(ctx, assets) {
   const logoH = Math.round(logoW * (logo.naturalHeight / logo.naturalWidth));
   const logoX = 22;
   const logoY = 14;
-  const cx = logoX + logoW / 2;
-  const cy = logoY + logoH / 2;
-
-  // Soft elliptical white glow behind the logo so green text & grey rings remain crisp on any photo
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(1.45, 1.0);
-  const glowR = logoW * 0.54;
-  const glow = ctx.createRadialGradient(0, 0, glowR * 0.12, 0, 0, glowR);
-  glow.addColorStop(0.0, "rgba(255, 255, 255, 0.72)");
-  glow.addColorStop(0.55, "rgba(255, 255, 255, 0.35)");
-  glow.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, glowR, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
 
   ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.18)";
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetY = 2;
   ctx.drawImage(logo, logoX, logoY, logoW, logoH);
   ctx.restore();
 }

@@ -45,7 +45,7 @@ export default function LoginForm() {
       <div className="login-card">
         <div className="login-logo-box">
           <img
-            src="/assets/sidebar-logo.png?v=3"
+            src="/assets/sidebar-logo.png?v=4"
             alt="KHULNA 360degree"
             className="login-logo-img"
           />

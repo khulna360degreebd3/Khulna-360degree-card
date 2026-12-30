@@ -287,7 +287,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
 
     async function bootstrap() {
       const [brandLogo, redNewsBg] = await Promise.all([
-        loadAsset("/assets/khulna360-logo.png"),
+        loadAsset("/assets/khulna360-logo.png?v=4"),
         loadAsset("/assets/red-news-bg.jpg"),
       ]);
       if (!active) return;
@@ -1528,7 +1528,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           <header className="studio-header">
             <div className="studio-logo-box">
               <img
-                src="/assets/sidebar-logo.png?v=3"
+                src="/assets/sidebar-logo.png?v=4"
                 alt="KHULNA 360degree"
                 className="studio-logo-img"
               />
