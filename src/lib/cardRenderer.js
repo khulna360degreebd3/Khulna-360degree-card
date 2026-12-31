@@ -1199,10 +1199,10 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   const quoteLayout = state.quoteLayout === "split" ? "split" : "circle";
 
   if (quoteLayout === "split") {
-    const picW = 446;
-    const picH = contentBottom - contentTop - 10;
-    const picX = CARD_WIDTH - 36 - picW;
-    const picY = contentTop + 4;
+    const picW = 496;
+    const picY = 158;
+    const picH = contentBottom - picY - 4;
+    const picX = CARD_WIDTH - 24 - picW;
 
     // Right vertical framed portrait
     ctx.save();
@@ -1235,8 +1235,8 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
     ctx.restore();
 
     // Left column: opening quote mark, quote text, speaker attribution
-    const leftX = 46;
-    const leftRight = picX - 30;
+    const leftX = 44;
+    const leftRight = picX - 28;
     const speakerTop = contentBottom - 180;
 
     ctx.save();
@@ -1271,10 +1271,10 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   }
 
   // Default "circle" layout: spacious quote top, large circular portrait on bottom-right, speaker attribution bottom-left
-  const avatarR = 136;
-  const avatarCx = CARD_WIDTH - 46 - avatarR;
-  const avatarCy = contentBottom - 10 - avatarR;
-  const quoteBottom = avatarCy - avatarR - 22;
+  const avatarR = 178;
+  const avatarCx = CARD_WIDTH - 34 - avatarR;
+  const avatarCy = contentBottom - 8 - avatarR;
+  const quoteBottom = avatarCy - avatarR - 20;
 
   ctx.save();
   ctx.fillStyle = "rgba(255, 224, 102, 0.26)";
@@ -1340,9 +1340,9 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   }
   ctx.restore();
 
-  const textX = 54;
-  const textMaxW = avatarCx - avatarR - 36 - textX;
-  drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, avatarCy, textMaxW, 40);
+  const textX = 52;
+  const textMaxW = avatarCx - avatarR - 32 - textX;
+  drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, avatarCy, textMaxW, 42);
 
   return hlSize;
 }
