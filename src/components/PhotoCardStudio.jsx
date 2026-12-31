@@ -1696,7 +1696,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           </div>
 
           {/* Section 1: Headline & Details */}
-          <section className="control-section">
+          <section className="control-section section-headline">
             <div className="section-heading">
               <span className="step-badge">১</span>
               <h2>{cardState.mode === "quote" ? "উক্তি ও বক্তার তথ্য" : "শিরোনাম ও বিবরণ"}</h2>
@@ -2288,7 +2288,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           <div className="divider" />
 
           {/* Section 2: Photo or Video */}
-          <section className="control-section">
+          <section className="control-section section-media">
             <div className="section-heading">
               <span className="step-badge">২</span>
               <h2>
@@ -2585,7 +2585,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           <div className="divider" />
 
           {/* Section 3: Website & Advertisement */}
-          <section className="control-section">
+          <section className="control-section section-footer-ad">
             <div className="section-heading">
               <span className="step-badge">৩</span>
               <h2>ওয়েবসাইট ও বিজ্ঞাপন</h2>
@@ -2753,7 +2753,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           <div className="divider" />
 
           {/* Section 4: Date & Time */}
-          <section className="control-section">
+          <section className="control-section section-date">
             <div className="section-heading">
               <span className="step-badge">৪</span>
               <h2>তারিখ ও সময়</h2>
@@ -3049,16 +3049,6 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       />
 
       <main className="preview-stage">
-        <div className="preview-toolbar">
-          <div className="preview-info">
-            <span className="live-dot" />
-            <span>
-              লাইভ প্রিভিউ ({toBanglaDigits(CARD_WIDTH)} × {toBanglaDigits(activeHeight)} px)
-            </span>
-          </div>
-          <div className="preview-tip">ছবি সরাতে ছবির ওপর মাউস বা আঙুল দিয়ে ড্র্যাগ করুন, স্ক্রল করে জুম করুন বা অ্যারো বাটন ব্যবহার করুন</div>
-        </div>
-
         <div className="canvas-frame-wrap">
           <canvas
             ref={canvasRef}
