@@ -1197,12 +1197,13 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   const contentBottom = hasFooter ? 976 : 1054;
 
   const quoteLayout = state.quoteLayout === "split" ? "split" : "circle";
+  const quoteImgSize = Math.max(220, Math.min(540, Number(state.quoteImageSize) || 430));
 
   if (quoteLayout === "split") {
-    const picW = 496;
-    const picY = 158;
-    const picH = contentBottom - picY - 4;
-    const picX = CARD_WIDTH - 24 - picW;
+    const picW = Math.max(360, Math.min(590, Math.round(quoteImgSize * 1.24)));
+    const picY = 138;
+    const picH = contentBottom - picY - 2;
+    const picX = CARD_WIDTH - 18 - picW;
 
     // Right vertical framed portrait
     ctx.save();
@@ -1235,8 +1236,8 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
     ctx.restore();
 
     // Left column: opening quote mark, quote text, speaker attribution
-    const leftX = 44;
-    const leftRight = picX - 28;
+    const leftX = 40;
+    const leftRight = picX - 24;
     const speakerTop = contentBottom - 180;
 
     ctx.save();
@@ -1271,10 +1272,10 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   }
 
   // Default "circle" layout: spacious quote top, large circular portrait on bottom-right, speaker attribution bottom-left
-  const avatarR = 178;
-  const avatarCx = CARD_WIDTH - 34 - avatarR;
-  const avatarCy = contentBottom - 8 - avatarR;
-  const quoteBottom = avatarCy - avatarR - 20;
+  const avatarR = Math.round(quoteImgSize / 2);
+  const avatarCx = CARD_WIDTH - 24 - avatarR;
+  const avatarCy = contentBottom - 6 - avatarR;
+  const quoteBottom = Math.max(380, avatarCy - avatarR - 18);
 
   ctx.save();
   ctx.fillStyle = "rgba(255, 224, 102, 0.26)";
@@ -1294,9 +1295,9 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
     ctx,
     state,
     sutonnyInstalled,
-    54,
-    CARD_WIDTH - 54,
-    contentTop + 8,
+    52,
+    CARD_WIDTH - 52,
+    contentTop + 4,
     quoteBottom
   );
 
@@ -1340,8 +1341,8 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   }
   ctx.restore();
 
-  const textX = 52;
-  const textMaxW = avatarCx - avatarR - 32 - textX;
+  const textX = 48;
+  const textMaxW = Math.max(240, avatarCx - avatarR - 26 - textX);
   drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, avatarCy, textMaxW, 42);
 
   return hlSize;

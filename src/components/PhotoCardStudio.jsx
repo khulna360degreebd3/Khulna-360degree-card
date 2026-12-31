@@ -44,6 +44,7 @@ const HEADLINE_SWATCHES = [
 const INITIAL_STATE = {
   mode: "news",
   quoteLayout: "circle",
+  quoteImageSize: 430,
   speakerName: "",
   speakerTitle: "",
   photoFitMode: "cover",
@@ -1635,6 +1636,21 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                       বড় ছবি (ডান পাশে)
                     </button>
                   </div>
+                </div>
+
+                <div className="slider-row">
+                  <div className="slider-header">
+                    <span>বক্তার ছবির সাইজ (Image Size)</span>
+                    <span className="slider-value">{cardState.quoteImageSize ?? 430}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={220}
+                    max={540}
+                    step={4}
+                    value={cardState.quoteImageSize ?? 430}
+                    onChange={(e) => updateField({ quoteImageSize: Number(e.target.value) })}
+                  />
                 </div>
 
                 <div className="field-group">
