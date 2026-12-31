@@ -1697,450 +1697,279 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
 
           {/* Section 1: Headline & Details */}
           <section className="control-section section-headline">
-            <div className="section-heading">
-              <span className="step-badge">১</span>
-              <h2>{cardState.mode === "quote" ? "উক্তি ও বক্তার তথ্য" : "শিরোনাম ও বিবরণ"}</h2>
-            </div>
-
-            {cardState.mode === "quote" && (
-              <>
-                <div className="field-group">
-                  <label className="field-label">উক্তি কার্ডের স্টাইল (Quote Style)</label>
-                  <div className="two-col action-btns">
-                    <button
-                      type="button"
-                      className={`btn-secondary${cardState.quoteLayout !== "split" ? " active" : ""}`}
-                      onClick={() => updateField({ quoteLayout: "circle" })}
-                    >
-                      গোল ছবি (ডান পাশে)
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn-secondary${cardState.quoteLayout === "split" ? " active" : ""}`}
-                      onClick={() => updateField({ quoteLayout: "split" })}
-                    >
-                      বড় ছবি (ডান পাশে)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="slider-row">
-                  <div className="slider-header">
-                    <span>বক্তার ছবির সাইজ (Image Size)</span>
-                    <span className="slider-value">{cardState.quoteImageSize ?? 430}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={220}
-                    max={540}
-                    step={4}
-                    value={cardState.quoteImageSize ?? 430}
-                    onChange={(e) => updateField({ quoteImageSize: Number(e.target.value) })}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label className="field-label" htmlFor="speakerNameInput">বক্তার নাম (Speaker Name)</label>
-                  <input
-                    id="speakerNameInput"
-                    type="text"
-                    className="text-input"
-                    value={cardState.speakerName ?? ""}
-                    onChange={(e) => updateField({ speakerName: e.target.value })}
-                    placeholder="যেমন: ড. মুহাম্মদ ইউনূস / মেয়র / স্থানীয় নেতা"
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label className="field-label" htmlFor="speakerTitleInput">বক্তার পদবি / পরিচয় (Speaker Title)</label>
-                  <input
-                    id="speakerTitleInput"
-                    type="text"
-                    className="text-input"
-                    value={cardState.speakerTitle ?? ""}
-                    onChange={(e) => updateField({ speakerTitle: e.target.value })}
-                    placeholder="যেমন: প্রধান উপদেষ্টা / খুলনা সিটি কর্পোরেশন"
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="subHeadlineInput">উপ-শিরোনাম (Sub Headline)</label>
-              <input
-                id="subHeadlineInput"
-                type="text"
-                className="text-input"
-                value={cardState.subHeadline}
-                onChange={(e) => updateField({ subHeadline: e.target.value })}
-                placeholder="সাবহেডিং এখানে লিখুন"
-              />
-            </div>
-
-            <div className="slider-row">
-              <div className="slider-header">
-                <span>উপ-শিরোনাম ফন্ট সাইজ (Sub Font Size)</span>
-                <span className="slider-value">{cardState.subFontSize}px</span>
-              </div>
-              <input
-                type="range"
-                min={18}
-                max={72}
-                value={cardState.subFontSize}
-                onChange={(e) => updateField({ subFontSize: Number(e.target.value) })}
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="subFontSelect">উপ-শিরোনাম ফন্ট (Sub Font)</label>
-              <select
-                id="subFontSelect"
-                className="select-input"
-                value={cardState.subFont}
-                onChange={(e) => updateField({ subFont: e.target.value })}
-              >
-                {BANGLA_FONTS.map((font) => (
-                  <option key={font.id} value={font.id}>
-                    {font.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="headlineInput">
-                {cardState.mode === "quote" ? "মূল উক্তি / বক্তব্য (Quote)" : "মূল শিরোনাম (Headline)"}
-              </label>
-              <textarea
-                id="headlineInput"
-                className="textarea-input"
-                rows={3}
-                value={cardState.headline}
-                onChange={(e) => updateField({ headline: e.target.value })}
-                placeholder={
-                  cardState.mode === "quote"
-                    ? "মূল উক্তি এখানে লিখুন (কোনো শব্দ হাইলাইট করতে *শব্দ* লিখুন)"
-                    : "এখানে সংবাদের শিরোনাম লিখুন (কোনো শব্দ হাইলাইট করতে *শব্দ* লিখুন)"
-                }
-              />
-              <div className="textarea-meta">
-                <span className="hint-text">টিপস: নির্দিষ্ট শব্দ রঙিন করতে *শব্দ* লিখুন</span>
-                <span className="char-count">{toBanglaDigits(headlineLength)} অক্ষর</span>
-              </div>
-            </div>
-
-            <div className="slider-row">
-              <div className="slider-header">
-                <span>মূল শিরোনাম ফন্ট সাইজ (Headline Font Size)</span>
-                <span className="slider-value">
-                  {cardState.headlineFontSize}px{cardState.headlineAutoFit ? " (অটো)" : ""}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={28}
-                max={110}
-                value={cardState.headlineFontSize}
-                onChange={(e) =>
-                  updateField({
-                    headlineFontSize: Number(e.target.value),
-                    headlineAutoFit: false,
-                  })
-                }
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="headlineFontSelect">মূল শিরোনাম ফন্ট (Headline Font)</label>
-              <select
-                id="headlineFontSelect"
-                className="select-input"
-                value={cardState.headlineFont}
-                onChange={(e) => updateField({ headlineFont: e.target.value })}
-              >
-                {BANGLA_FONTS.map((font) => (
-                  <option key={font.id} value={font.id}>
-                    {font.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="subcard">
-              <div className="subcard-title">শিরোনাম অ্যাডজাস্টমেন্ট (Text Layout)</div>
-
-              <div className="highlight-row" style={{ padding: 0, background: "transparent", border: "none" }}>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={cardState.headlineAutoFit}
-                    onChange={(e) => updateField({ headlineAutoFit: e.target.checked })}
-                  />
-                  <span>অটো ফিট (ফাঁকা জায়গা কমান)</span>
-                </label>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ padding: "5px 10px", fontSize: "12px" }}
-                  onClick={() =>
-                    updateField({
-                      redPanelHeight: 348,
-                      headlineAutoFit: true,
-                      headlineLineHeight: 1.16,
-                      headlineOffsetY: 0,
-                      headlineAlign: "center",
-                      headlineFontSize: 64,
-                    })
-                  }
-                >
-                  রিসেট
-                </button>
+            <div className="section-headline-primary">
+              <div className="section-heading">
+                <span className="step-badge">১</span>
+                <h2>{cardState.mode === "quote" ? "উক্তি ও বক্তার তথ্য" : "শিরোনাম ও বিবরণ"}</h2>
               </div>
 
-              {cardState.mode !== "quote" && (
-                <div className="slider-row">
-                  <div className="slider-header">
-                    <span>লাল বক্সের উচ্চতা (Red Box Height)</span>
-                    <span className="slider-value">{cardState.redPanelHeight}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={250}
-                    max={460}
-                    value={cardState.redPanelHeight}
-                    onChange={(e) => updateField({ redPanelHeight: Number(e.target.value) })}
-                  />
-                </div>
-              )}
-
-              <div className="two-col">
-                <div className="slider-row">
-                  <div className="slider-header">
-                    <span>লাইন স্পেসিং (Line Gap)</span>
-                    <span className="slider-value">{Number(cardState.headlineLineHeight).toFixed(2)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.95}
-                    max={1.6}
-                    step={0.02}
-                    value={cardState.headlineLineHeight}
-                    onChange={(e) => updateField({ headlineLineHeight: Number(e.target.value) })}
-                  />
-                </div>
-                <div className="slider-row">
-                  <div className="slider-header">
-                    <span>উপরে-নিচে (Text Y)</span>
-                    <span className="slider-value">{cardState.headlineOffsetY}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-80}
-                    max={80}
-                    value={cardState.headlineOffsetY}
-                    onChange={(e) => updateField({ headlineOffsetY: Number(e.target.value) })}
-                  />
-                </div>
-              </div>
-
-              <div className="three-col action-btns">
-                <button
-                  type="button"
-                  className={`btn-secondary${cardState.headlineAlign === "left" ? " active" : ""}`}
-                  onClick={() => updateField({ headlineAlign: "left" })}
-                >
-                  বামে (Left)
-                </button>
-                <button
-                  type="button"
-                  className={`btn-secondary${cardState.headlineAlign === "center" ? " active" : ""}`}
-                  onClick={() => updateField({ headlineAlign: "center" })}
-                >
-                  মাঝে (Center)
-                </button>
-                <button
-                  type="button"
-                  className={`btn-secondary${cardState.headlineAlign === "right" ? " active" : ""}`}
-                  onClick={() => updateField({ headlineAlign: "right" })}
-                >
-                  ডানে (Right)
-                </button>
-              </div>
-            </div>
-
-            {usedSutonnyFallback && (
-              <div className="sutonny-notice">
-                SutonnyMJ ফন্টটি আপনার পিসিতে পাওয়া যায়নি; স্বয়ংক্রিয়ভাবে Unicode বাংলা ফন্টে রেন্ডার করা হয়েছে।
-              </div>
-            )}
-
-            <div className="two-col color-section">
-              <div>
-                <label className="field-label">উপ-শিরোনামের রং</label>
-                <div className="swatch-bar">
-                  {SUB_SWATCHES.map((s) => (
-                    <button
-                      key={s.color}
-                      type="button"
-                      className={`swatch${cardState.subColor.toLowerCase() === s.color.toLowerCase() ? " active" : ""}`}
-                      style={{ background: s.color }}
-                      title={s.title}
-                      onClick={() => updateField({ subColor: s.color })}
-                    />
-                  ))}
-                  <label className="swatch swatch-picker" title="কাস্টম রং">
-                    <input
-                      type="color"
-                      value={cardState.subColor}
-                      onChange={(e) => updateField({ subColor: e.target.value })}
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div>
-                <label className="field-label">মূল শিরোনামের রং</label>
-                <div className="swatch-bar">
-                  {HEADLINE_SWATCHES.map((s) => (
-                    <button
-                      key={s.color}
-                      type="button"
-                      className={`swatch${cardState.headlineColor.toLowerCase() === s.color.toLowerCase() ? " active" : ""}`}
-                      style={{ background: s.color }}
-                      title={s.title}
-                      onClick={() => updateField({ headlineColor: s.color })}
-                    />
-                  ))}
-                  <label className="swatch swatch-picker" title="কাস্টম রং">
-                    <input
-                      type="color"
-                      value={cardState.headlineColor}
-                      onChange={(e) => updateField({ headlineColor: e.target.value })}
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <div className="highlight-row">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={cardState.twoToneEnabled}
-                  onChange={(e) => updateField({ twoToneEnabled: e.target.checked })}
-                />
-                <span>২য় লাইন হাইলাইট</span>
-              </label>
-              <div className="highlight-color-wrap">
-                <span>হাইলাইট রং:</span>
-                <input
-                  type="color"
-                  className="mini-color-picker"
-                  value={cardState.highlightColor}
-                  onChange={(e) => updateField({ highlightColor: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="subcard">
-              <div className="highlight-row" style={{ padding: 0, background: "transparent", border: "none" }}>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={cardState.headlineShadowEnabled}
-                    onChange={(e) => updateField({ headlineShadowEnabled: e.target.checked })}
-                  />
-                  <span>শিরোনামে শ্যাডো (Text Shadow)</span>
-                </label>
-                <div className="highlight-color-wrap">
-                  <span>শ্যাডো রং:</span>
-                  <input
-                    type="color"
-                    className="mini-color-picker"
-                    value={cardState.headlineShadowColor}
-                    disabled={!cardState.headlineShadowEnabled}
-                    onChange={(e) => updateField({ headlineShadowColor: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              {cardState.headlineShadowEnabled && (
+              {cardState.mode === "quote" && (
                 <>
-                  <div className="two-col">
-                    <div className="slider-row">
-                      <div className="slider-header">
-                        <span>ব্লার (Blur)</span>
-                        <span className="slider-value">{cardState.headlineShadowBlur}px</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={30}
-                        value={cardState.headlineShadowBlur}
-                        onChange={(e) => updateField({ headlineShadowBlur: Number(e.target.value) })}
-                      />
-                    </div>
-                    <div className="slider-row">
-                      <div className="slider-header">
-                        <span>গাঢ়ত্ব (Opacity)</span>
-                        <span className="slider-value">{cardState.headlineShadowOpacity}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={10}
-                        max={100}
-                        value={cardState.headlineShadowOpacity}
-                        onChange={(e) => updateField({ headlineShadowOpacity: Number(e.target.value) })}
-                      />
+                  <div className="field-group">
+                    <label className="field-label">উক্তি কার্ডের স্টাইল (Quote Style)</label>
+                    <div className="two-col action-btns">
+                      <button
+                        type="button"
+                        className={`btn-secondary${cardState.quoteLayout !== "split" ? " active" : ""}`}
+                        onClick={() => updateField({ quoteLayout: "circle" })}
+                      >
+                        গোল ছবি (ডান পাশে)
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn-secondary${cardState.quoteLayout === "split" ? " active" : ""}`}
+                        onClick={() => updateField({ quoteLayout: "split" })}
+                      >
+                        বড় ছবি (ডান পাশে)
+                      </button>
                     </div>
                   </div>
 
-                  <div className="two-col">
-                    <div className="slider-row">
-                      <div className="slider-header">
-                        <span>ডানে-বামে (X)</span>
-                        <span className="slider-value">{cardState.headlineShadowOffsetX}px</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={-15}
-                        max={15}
-                        value={cardState.headlineShadowOffsetX}
-                        onChange={(e) => updateField({ headlineShadowOffsetX: Number(e.target.value) })}
-                      />
+                  <div className="slider-row">
+                    <div className="slider-header">
+                      <span>বক্তার ছবির সাইজ (Image Size)</span>
+                      <span className="slider-value">{cardState.quoteImageSize ?? 430}px</span>
                     </div>
-                    <div className="slider-row">
-                      <div className="slider-header">
-                        <span>উপরে-নিচে (Y)</span>
-                        <span className="slider-value">{cardState.headlineShadowOffsetY}px</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={-15}
-                        max={20}
-                        value={cardState.headlineShadowOffsetY}
-                        onChange={(e) => updateField({ headlineShadowOffsetY: Number(e.target.value) })}
-                      />
-                    </div>
+                    <input
+                      type="range"
+                      min={220}
+                      max={540}
+                      step={4}
+                      value={cardState.quoteImageSize ?? 430}
+                      onChange={(e) => updateField({ quoteImageSize: Number(e.target.value) })}
+                    />
+                  </div>
+
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="speakerNameInput">বক্তার নাম (Speaker Name)</label>
+                    <input
+                      id="speakerNameInput"
+                      type="text"
+                      className="text-input"
+                      value={cardState.speakerName ?? ""}
+                      onChange={(e) => updateField({ speakerName: e.target.value })}
+                      placeholder="যেমন: ড. মুহাম্মদ ইউনূস / মেয়র / স্থানীয় নেতা"
+                    />
+                  </div>
+
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="speakerTitleInput">বক্তার পদবি / পরিচয় (Speaker Title)</label>
+                    <input
+                      id="speakerTitleInput"
+                      type="text"
+                      className="text-input"
+                      value={cardState.speakerTitle ?? ""}
+                      onChange={(e) => updateField({ speakerTitle: e.target.value })}
+                      placeholder="যেমন: প্রধান উপদেষ্টা / খুলনা সিটি কর্পোরেশন"
+                    />
                   </div>
                 </>
               )}
+
+              {cardState.mode === "news" && (
+                <div className="subcard">
+                  <div
+                    className="highlight-row"
+                    style={{ padding: 0, background: "transparent", border: "none" }}
+                  >
+                    <label className="checkbox-label" htmlFor="topBoxEnabledToggle">
+                      <input
+                        id="topBoxEnabledToggle"
+                        type="checkbox"
+                        checked={cardState.topBoxEnabled ?? false}
+                        onChange={(e) => updateField({ topBoxEnabled: e.target.checked })}
+                      />
+                      <span>উপরের টেক্সট বক্স (Movable Box)</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: "5px 10px", fontSize: "12px" }}
+                      onClick={() =>
+                        updateField({
+                          topBoxX: 540,
+                          topBoxY: 650,
+                          topBoxFontSize: 32,
+                          topBoxBgColor: "#D9040B",
+                          topBoxTextColor: "#FFFFFF",
+                        })
+                      }
+                    >
+                      রিসেট
+                    </button>
+                  </div>
+
+                  {cardState.topBoxEnabled && (
+                    <>
+                      <div className="field-group">
+                        <label className="field-label" htmlFor="topBoxTextInput">
+                          বক্সের লেখা (Box Text)
+                        </label>
+                        <textarea
+                          id="topBoxTextInput"
+                          className="textarea-input"
+                          rows={2}
+                          value={cardState.topBoxText ?? ""}
+                          onChange={(e) => updateField({ topBoxText: e.target.value })}
+                          placeholder="যেমন: ব্রেকিং নিউজ / খুলনা / এক্সক্লুসিভ"
+                        />
+                        <span className="hint-text">
+                          টিপস: কার্ডের ওপর বক্সটি মাউস বা আঙুল দিয়ে টেনে যেকোনো জায়গায় সরাতে পারবেন
+                        </span>
+                      </div>
+
+                      <div className="slider-row">
+                        <div className="slider-header">
+                          <span>ফন্ট সাইজ</span>
+                          <span className="slider-value">{cardState.topBoxFontSize ?? 32}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={18}
+                          max={68}
+                          value={cardState.topBoxFontSize ?? 32}
+                          onChange={(e) => updateField({ topBoxFontSize: Number(e.target.value) })}
+                        />
+                      </div>
+
+                      <div className="two-col">
+                        <div className="slider-row">
+                          <div className="slider-header">
+                            <span>বাম-ডান (X)</span>
+                            <span className="slider-value">{cardState.topBoxX ?? 540}px</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={40}
+                            max={1040}
+                            value={cardState.topBoxX ?? 540}
+                            onChange={(e) => updateField({ topBoxX: Number(e.target.value) })}
+                          />
+                        </div>
+                        <div className="slider-row">
+                          <div className="slider-header">
+                            <span>উপর-নিচ (Y)</span>
+                            <span className="slider-value">{cardState.topBoxY ?? 650}px</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={30}
+                            max={1050}
+                            value={cardState.topBoxY ?? 650}
+                            onChange={(e) => updateField({ topBoxY: Number(e.target.value) })}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="two-col color-section">
+                        <div>
+                          <label className="field-label">বক্সের রং</label>
+                          <div className="swatch-bar">
+                            {TOP_BOX_BG_SWATCHES.map((s) => (
+                              <button
+                                key={s.color}
+                                type="button"
+                                className={`swatch${
+                                  (cardState.topBoxBgColor || "#D9040B").toLowerCase() ===
+                                  s.color.toLowerCase()
+                                    ? " active"
+                                    : ""
+                                }`}
+                                style={{ background: s.color }}
+                                title={s.title}
+                                onClick={() => updateField({ topBoxBgColor: s.color })}
+                              />
+                            ))}
+                            <label className="swatch swatch-picker" title="কাস্টম রং">
+                              <input
+                                type="color"
+                                value={cardState.topBoxBgColor || "#D9040B"}
+                                onChange={(e) => updateField({ topBoxBgColor: e.target.value })}
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="field-label">লেখার রং</label>
+                          <div className="swatch-bar">
+                            {TOP_BOX_TEXT_SWATCHES.map((s) => (
+                              <button
+                                key={s.color}
+                                type="button"
+                                className={`swatch${
+                                  (cardState.topBoxTextColor || "#FFFFFF").toLowerCase() ===
+                                  s.color.toLowerCase()
+                                    ? " active"
+                                    : ""
+                                }`}
+                                style={{ background: s.color }}
+                                title={s.title}
+                                onClick={() => updateField({ topBoxTextColor: s.color })}
+                              />
+                            ))}
+                            <label className="swatch swatch-picker" title="কাস্টম রং">
+                              <input
+                                type="color"
+                                value={cardState.topBoxTextColor || "#FFFFFF"}
+                                onChange={(e) => updateField({ topBoxTextColor: e.target.value })}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="subHeadlineInput">উপ-শিরোনাম (Sub Headline)</label>
+                <input
+                  id="subHeadlineInput"
+                  type="text"
+                  className="text-input"
+                  value={cardState.subHeadline}
+                  onChange={(e) => updateField({ subHeadline: e.target.value })}
+                  placeholder="সাবহেডিং এখানে লিখুন"
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="headlineInput">
+                  {cardState.mode === "quote" ? "মূল উক্তি / বক্তব্য (Quote)" : "মূল শিরোনাম (Headline)"}
+                </label>
+                <textarea
+                  id="headlineInput"
+                  className="textarea-input"
+                  rows={3}
+                  value={cardState.headline}
+                  onChange={(e) => updateField({ headline: e.target.value })}
+                  placeholder={
+                    cardState.mode === "quote"
+                      ? "মূল উক্তি এখানে লিখুন (কোনো শব্দ হাইলাইট করতে *শব্দ* লিখুন)"
+                      : "এখানে সংবাদের শিরোনাম লিখুন (কোনো শব্দ হাইলাইট করতে *শব্দ* লিখুন)"
+                  }
+                />
+                <div className="textarea-meta">
+                  <span className="hint-text">টিপস: নির্দিষ্ট শব্দ রঙিন করতে *শব্দ* লিখুন</span>
+                  <span className="char-count">{toBanglaDigits(headlineLength)} অক্ষর</span>
+                </div>
+              </div>
             </div>
 
-            {cardState.mode === "news" && (
+            <div className="section-headline-style">
               <div className="subcard">
-                <div
-                  className="highlight-row"
-                  style={{ padding: 0, background: "transparent", border: "none" }}
-                >
-                  <label className="checkbox-label" htmlFor="topBoxEnabledToggle">
+                <div className="subcard-title">শিরোনাম অ্যাডজাস্টমেন্ট (Text Layout)</div>
+
+                <div className="highlight-row" style={{ padding: 0, background: "transparent", border: "none" }}>
+                  <label className="checkbox-label">
                     <input
-                      id="topBoxEnabledToggle"
                       type="checkbox"
-                      checked={cardState.topBoxEnabled ?? false}
-                      onChange={(e) => updateField({ topBoxEnabled: e.target.checked })}
+                      checked={cardState.headlineAutoFit}
+                      onChange={(e) => updateField({ headlineAutoFit: e.target.checked })}
                     />
-                    <span>উপরের টেক্সট বক্স (Movable Box)</span>
+                    <span>অটো ফিট (ফাঁকা জায়গা কমান)</span>
                   </label>
                   <button
                     type="button"
@@ -2148,11 +1977,12 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                     style={{ padding: "5px 10px", fontSize: "12px" }}
                     onClick={() =>
                       updateField({
-                        topBoxX: 540,
-                        topBoxY: 650,
-                        topBoxFontSize: 32,
-                        topBoxBgColor: "#D9040B",
-                        topBoxTextColor: "#FFFFFF",
+                        redPanelHeight: 348,
+                        headlineAutoFit: true,
+                        headlineLineHeight: 1.16,
+                        headlineOffsetY: 0,
+                        headlineAlign: "center",
+                        headlineFontSize: 64,
                       })
                     }
                   >
@@ -2160,129 +1990,305 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   </button>
                 </div>
 
-                {cardState.topBoxEnabled && (
-                  <>
-                    <div className="field-group">
-                      <label className="field-label" htmlFor="topBoxTextInput">
-                        বক্সের লেখা (Box Text)
-                      </label>
-                      <textarea
-                        id="topBoxTextInput"
-                        className="textarea-input"
-                        rows={2}
-                        value={cardState.topBoxText ?? ""}
-                        onChange={(e) => updateField({ topBoxText: e.target.value })}
-                        placeholder="যেমন: ব্রেকিং নিউজ / খুলনা / এক্সক্লুসিভ"
-                      />
-                      <span className="hint-text">
-                        টিপস: কার্ডের ওপর বক্সটি মাউস বা আঙুল দিয়ে টেনে যেকোনো জায়গায় সরাতে পারবেন
-                      </span>
+                {cardState.mode !== "quote" && (
+                  <div className="slider-row">
+                    <div className="slider-header">
+                      <span>লাল বক্সের উচ্চতা (Red Box Height)</span>
+                      <span className="slider-value">{cardState.redPanelHeight}px</span>
                     </div>
+                    <input
+                      type="range"
+                      min={250}
+                      max={460}
+                      value={cardState.redPanelHeight}
+                      onChange={(e) => updateField({ redPanelHeight: Number(e.target.value) })}
+                    />
+                  </div>
+                )}
 
-                    <div className="slider-row">
-                      <div className="slider-header">
-                        <span>ফন্ট সাইজ</span>
-                        <span className="slider-value">{cardState.topBoxFontSize ?? 32}px</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={18}
-                        max={68}
-                        value={cardState.topBoxFontSize ?? 32}
-                        onChange={(e) => updateField({ topBoxFontSize: Number(e.target.value) })}
+                <div className="two-col">
+                  <div className="slider-row">
+                    <div className="slider-header">
+                      <span>লাইন স্পেসিং (Line Gap)</span>
+                      <span className="slider-value">{Number(cardState.headlineLineHeight).toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.95}
+                      max={1.6}
+                      step={0.02}
+                      value={cardState.headlineLineHeight}
+                      onChange={(e) => updateField({ headlineLineHeight: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="slider-row">
+                    <div className="slider-header">
+                      <span>উপরে-নিচে (Text Y)</span>
+                      <span className="slider-value">{cardState.headlineOffsetY}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-80}
+                      max={80}
+                      value={cardState.headlineOffsetY}
+                      onChange={(e) => updateField({ headlineOffsetY: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
+
+                <div className="three-col action-btns">
+                  <button
+                    type="button"
+                    className={`btn-secondary${cardState.headlineAlign === "left" ? " active" : ""}`}
+                    onClick={() => updateField({ headlineAlign: "left" })}
+                  >
+                    বামে (Left)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-secondary${cardState.headlineAlign === "center" ? " active" : ""}`}
+                    onClick={() => updateField({ headlineAlign: "center" })}
+                  >
+                    মাঝে (Center)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-secondary${cardState.headlineAlign === "right" ? " active" : ""}`}
+                    onClick={() => updateField({ headlineAlign: "right" })}
+                  >
+                    ডানে (Right)
+                  </button>
+                </div>
+              </div>
+
+              <div className="mobile-section-label">ফন্ট, রং ও শ্যাডো</div>
+
+              <div className="slider-row">
+                <div className="slider-header">
+                  <span>উপ-শিরোনাম ফন্ট সাইজ (Sub Font Size)</span>
+                  <span className="slider-value">{cardState.subFontSize}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={18}
+                  max={72}
+                  value={cardState.subFontSize}
+                  onChange={(e) => updateField({ subFontSize: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="subFontSelect">উপ-শিরোনাম ফন্ট (Sub Font)</label>
+                <select
+                  id="subFontSelect"
+                  className="select-input"
+                  value={cardState.subFont}
+                  onChange={(e) => updateField({ subFont: e.target.value })}
+                >
+                  {BANGLA_FONTS.map((font) => (
+                    <option key={font.id} value={font.id}>
+                      {font.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="slider-row">
+                <div className="slider-header">
+                  <span>মূল শিরোনাম ফন্ট সাইজ (Headline Font Size)</span>
+                  <span className="slider-value">
+                    {cardState.headlineFontSize}px{cardState.headlineAutoFit ? " (অটো)" : ""}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={28}
+                  max={110}
+                  value={cardState.headlineFontSize}
+                  onChange={(e) =>
+                    updateField({
+                      headlineFontSize: Number(e.target.value),
+                      headlineAutoFit: false,
+                    })
+                  }
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="headlineFontSelect">মূল শিরোনাম ফন্ট (Headline Font)</label>
+                <select
+                  id="headlineFontSelect"
+                  className="select-input"
+                  value={cardState.headlineFont}
+                  onChange={(e) => updateField({ headlineFont: e.target.value })}
+                >
+                  {BANGLA_FONTS.map((font) => (
+                    <option key={font.id} value={font.id}>
+                      {font.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {usedSutonnyFallback && (
+                <div className="sutonny-notice">
+                  SutonnyMJ ফন্টটি আপনার পিসিতে পাওয়া যায়নি; স্বয়ংক্রিয়ভাবে Unicode বাংলা ফন্টে রেন্ডার করা হয়েছে।
+                </div>
+              )}
+
+              <div className="two-col color-section">
+                <div>
+                  <label className="field-label">উপ-শিরোনামের রং</label>
+                  <div className="swatch-bar">
+                    {SUB_SWATCHES.map((s) => (
+                      <button
+                        key={s.color}
+                        type="button"
+                        className={`swatch${cardState.subColor.toLowerCase() === s.color.toLowerCase() ? " active" : ""}`}
+                        style={{ background: s.color }}
+                        title={s.title}
+                        onClick={() => updateField({ subColor: s.color })}
                       />
+                    ))}
+                    <label className="swatch swatch-picker" title="কাস্টম রং">
+                      <input
+                        type="color"
+                        value={cardState.subColor}
+                        onChange={(e) => updateField({ subColor: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="field-label">মূল শিরোনামের রং</label>
+                  <div className="swatch-bar">
+                    {HEADLINE_SWATCHES.map((s) => (
+                      <button
+                        key={s.color}
+                        type="button"
+                        className={`swatch${cardState.headlineColor.toLowerCase() === s.color.toLowerCase() ? " active" : ""}`}
+                        style={{ background: s.color }}
+                        title={s.title}
+                        onClick={() => updateField({ headlineColor: s.color })}
+                      />
+                    ))}
+                    <label className="swatch swatch-picker" title="কাস্টম রং">
+                      <input
+                        type="color"
+                        value={cardState.headlineColor}
+                        onChange={(e) => updateField({ headlineColor: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="highlight-row">
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={cardState.twoToneEnabled}
+                    onChange={(e) => updateField({ twoToneEnabled: e.target.checked })}
+                  />
+                  <span>২য় লাইন হাইলাইট</span>
+                </label>
+                <div className="highlight-color-wrap">
+                  <span>হাইলাইট রং:</span>
+                  <input
+                    type="color"
+                    className="mini-color-picker"
+                    value={cardState.highlightColor}
+                    onChange={(e) => updateField({ highlightColor: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="subcard">
+                <div className="highlight-row" style={{ padding: 0, background: "transparent", border: "none" }}>
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={cardState.headlineShadowEnabled}
+                      onChange={(e) => updateField({ headlineShadowEnabled: e.target.checked })}
+                    />
+                    <span>শিরোনামে শ্যাডো (Text Shadow)</span>
+                  </label>
+                  <div className="highlight-color-wrap">
+                    <span>শ্যাডো রং:</span>
+                    <input
+                      type="color"
+                      className="mini-color-picker"
+                      value={cardState.headlineShadowColor}
+                      disabled={!cardState.headlineShadowEnabled}
+                      onChange={(e) => updateField({ headlineShadowColor: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                {cardState.headlineShadowEnabled && (
+                  <>
+                    <div className="two-col">
+                      <div className="slider-row">
+                        <div className="slider-header">
+                          <span>ব্লার (Blur)</span>
+                          <span className="slider-value">{cardState.headlineShadowBlur}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={30}
+                          value={cardState.headlineShadowBlur}
+                          onChange={(e) => updateField({ headlineShadowBlur: Number(e.target.value) })}
+                        />
+                      </div>
+                      <div className="slider-row">
+                        <div className="slider-header">
+                          <span>গাঢ়ত্ব (Opacity)</span>
+                          <span className="slider-value">{cardState.headlineShadowOpacity}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          value={cardState.headlineShadowOpacity}
+                          onChange={(e) => updateField({ headlineShadowOpacity: Number(e.target.value) })}
+                        />
+                      </div>
                     </div>
 
                     <div className="two-col">
                       <div className="slider-row">
                         <div className="slider-header">
-                          <span>বাম-ডান (X)</span>
-                          <span className="slider-value">{cardState.topBoxX ?? 540}px</span>
+                          <span>ডানে-বামে (X)</span>
+                          <span className="slider-value">{cardState.headlineShadowOffsetX}px</span>
                         </div>
                         <input
                           type="range"
-                          min={40}
-                          max={1040}
-                          value={cardState.topBoxX ?? 540}
-                          onChange={(e) => updateField({ topBoxX: Number(e.target.value) })}
+                          min={-15}
+                          max={15}
+                          value={cardState.headlineShadowOffsetX}
+                          onChange={(e) => updateField({ headlineShadowOffsetX: Number(e.target.value) })}
                         />
                       </div>
                       <div className="slider-row">
                         <div className="slider-header">
-                          <span>উপর-নিচ (Y)</span>
-                          <span className="slider-value">{cardState.topBoxY ?? 650}px</span>
+                          <span>উপরে-নিচে (Y)</span>
+                          <span className="slider-value">{cardState.headlineShadowOffsetY}px</span>
                         </div>
                         <input
                           type="range"
-                          min={30}
-                          max={1050}
-                          value={cardState.topBoxY ?? 650}
-                          onChange={(e) => updateField({ topBoxY: Number(e.target.value) })}
+                          min={-15}
+                          max={20}
+                          value={cardState.headlineShadowOffsetY}
+                          onChange={(e) => updateField({ headlineShadowOffsetY: Number(e.target.value) })}
                         />
-                      </div>
-                    </div>
-
-                    <div className="two-col color-section">
-                      <div>
-                        <label className="field-label">বক্সের রং</label>
-                        <div className="swatch-bar">
-                          {TOP_BOX_BG_SWATCHES.map((s) => (
-                            <button
-                              key={s.color}
-                              type="button"
-                              className={`swatch${
-                                (cardState.topBoxBgColor || "#D9040B").toLowerCase() ===
-                                s.color.toLowerCase()
-                                  ? " active"
-                                  : ""
-                              }`}
-                              style={{ background: s.color }}
-                              title={s.title}
-                              onClick={() => updateField({ topBoxBgColor: s.color })}
-                            />
-                          ))}
-                          <label className="swatch swatch-picker" title="কাস্টম রং">
-                            <input
-                              type="color"
-                              value={cardState.topBoxBgColor || "#D9040B"}
-                              onChange={(e) => updateField({ topBoxBgColor: e.target.value })}
-                            />
-                          </label>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="field-label">লেখার রং</label>
-                        <div className="swatch-bar">
-                          {TOP_BOX_TEXT_SWATCHES.map((s) => (
-                            <button
-                              key={s.color}
-                              type="button"
-                              className={`swatch${
-                                (cardState.topBoxTextColor || "#FFFFFF").toLowerCase() ===
-                                s.color.toLowerCase()
-                                  ? " active"
-                                  : ""
-                              }`}
-                              style={{ background: s.color }}
-                              title={s.title}
-                              onClick={() => updateField({ topBoxTextColor: s.color })}
-                            />
-                          ))}
-                          <label className="swatch swatch-picker" title="কাস্টম রং">
-                            <input
-                              type="color"
-                              value={cardState.topBoxTextColor || "#FFFFFF"}
-                              onChange={(e) => updateField({ topBoxTextColor: e.target.value })}
-                            />
-                          </label>
-                        </div>
                       </div>
                     </div>
                   </>
                 )}
               </div>
-            )}
+            </div>
           </section>
 
           <div className="divider" />
