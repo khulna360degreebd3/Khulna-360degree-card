@@ -43,6 +43,9 @@ const HEADLINE_SWATCHES = [
 
 const INITIAL_STATE = {
   mode: "news",
+  quoteLayout: "circle",
+  speakerName: "",
+  speakerTitle: "",
   photoFitMode: "cover",
   photoFlipX: false,
   zoom: 100,
@@ -1348,7 +1351,12 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     if (!canvas) return;
     const { state: latestState, sutonnyInstalled: hasSutonny } =
       latestRenderStateRef.current;
-    const needsCleanRender = !String(latestState.headline || "").trim() || latestState.isDraggingPhoto;
+    const needsCleanRender =
+      !String(latestState.headline || "").trim() ||
+      latestState.isDraggingPhoto ||
+      (latestState.mode === "quote" &&
+        !String(latestState.speakerName || "").trim() &&
+        !String(latestState.speakerTitle || "").trim());
     if (needsCleanRender) {
       renderCard(
         canvas,
@@ -1384,7 +1392,11 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("ফটো কার্ড PNG হিসেবে ডাউনলোড হচ্ছে!");
+      showToast(
+        cardState.mode === "quote"
+          ? "উক্তি কার্ড PNG হিসেবে ডাউনলোড হচ্ছে!"
+          : "ফটো কার্ড PNG হিসেবে ডাউনলোড হচ্ছে!"
+      );
     }, "image/png");
   };
 
@@ -1566,7 +1578,20 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 <line x1="7" y1="9" x2="17" y2="9" />
                 <line x1="7" y1="13" x2="13" y2="13" />
               </svg>
-              নিউজ ফটো কার্ড
+              নিউজ কার্ড
+            </button>
+            <button
+              type="button"
+              className={`mode-tab${cardState.mode === "quote" ? " active" : ""}`}
+              onClick={() => handleModeSwitch("quote")}
+              role="tab"
+              aria-selected={cardState.mode === "quote"}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5" />
+                <path d="M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5" />
+              </svg>
+              উক্তি কার্ড
             </button>
             <button
               type="button"
@@ -1587,8 +1612,56 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           <section className="control-section">
             <div className="section-heading">
               <span className="step-badge">১</span>
-              <h2>শিরোনাম ও বিবরণ</h2>
+              <h2>{cardState.mode === "quote" ? "উক্তি ও বক্তার তথ্য" : "শিরোনাম ও বিবরণ"}</h2>
             </div>
+
+            {cardState.mode === "quote" && (
+              <>
+                <div className="field-group">
+                  <label className="field-label">উক্তি কার্ডের স্টাইল (Quote Style)</label>
+                  <div className="two-col action-btns">
+                    <button
+                      type="button"
+                      className={`btn-secondary${cardState.quoteLayout !== "split" ? " active" : ""}`}
+                      onClick={() => updateField({ quoteLayout: "circle" })}
+                    >
+                      গোল ছবি (ডান পাশে)
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn-secondary${cardState.quoteLayout === "split" ? " active" : ""}`}
+                      onClick={() => updateField({ quoteLayout: "split" })}
+                    >
+                      বড় ছবি (ডান পাশে)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="speakerNameInput">বক্তার নাম (Speaker Name)</label>
+                  <input
+                    id="speakerNameInput"
+                    type="text"
+                    className="text-input"
+                    value={cardState.speakerName ?? ""}
+                    onChange={(e) => updateField({ speakerName: e.target.value })}
+                    placeholder="যেমন: ড. মুহাম্মদ ইউনূস / মেয়র / স্থানীয় নেতা"
+                  />
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="speakerTitleInput">বক্তার পদবি / পরিচয় (Speaker Title)</label>
+                  <input
+                    id="speakerTitleInput"
+                    type="text"
+                    className="text-input"
+                    value={cardState.speakerTitle ?? ""}
+                    onChange={(e) => updateField({ speakerTitle: e.target.value })}
+                    placeholder="যেমন: প্রধান উপদেষ্টা / খুলনা সিটি কর্পোরেশন"
+                  />
+                </div>
+              </>
+            )}
 
             <div className="field-group">
               <label className="field-label" htmlFor="subHeadlineInput">উপ-শিরোনাম (Sub Headline)</label>
@@ -1633,14 +1706,20 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
             </div>
 
             <div className="field-group">
-              <label className="field-label" htmlFor="headlineInput">মূল শিরোনাম (Headline)</label>
+              <label className="field-label" htmlFor="headlineInput">
+                {cardState.mode === "quote" ? "মূল উক্তি / বক্তব্য (Quote)" : "মূল শিরোনাম (Headline)"}
+              </label>
               <textarea
                 id="headlineInput"
                 className="textarea-input"
                 rows={3}
                 value={cardState.headline}
                 onChange={(e) => updateField({ headline: e.target.value })}
-                placeholder="মূল হেডলাইন এখানে লিখুন"
+                placeholder={
+                  cardState.mode === "quote"
+                    ? "মূল উক্তি এখানে লিখুন (কোনো শব্দ হাইলাইট করতে *শব্দ* লিখুন)"
+                    : "এখানে সংবাদের শিরোনাম লিখুন (কোনো শব্দ হাইলাইট করতে *শব্দ* লিখুন)"
+                }
               />
               <div className="textarea-meta">
                 <span className="hint-text">টিপস: নির্দিষ্ট শব্দ রঙিন করতে *শব্দ* লিখুন</span>
@@ -1716,19 +1795,21 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 </button>
               </div>
 
-              <div className="slider-row">
-                <div className="slider-header">
-                  <span>লাল বক্সের উচ্চতা (Red Box Height)</span>
-                  <span className="slider-value">{cardState.redPanelHeight}px</span>
+              {cardState.mode !== "quote" && (
+                <div className="slider-row">
+                  <div className="slider-header">
+                    <span>লাল বক্সের উচ্চতা (Red Box Height)</span>
+                    <span className="slider-value">{cardState.redPanelHeight}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={250}
+                    max={460}
+                    value={cardState.redPanelHeight}
+                    onChange={(e) => updateField({ redPanelHeight: Number(e.target.value) })}
+                  />
                 </div>
-                <input
-                  type="range"
-                  min={250}
-                  max={460}
-                  value={cardState.redPanelHeight}
-                  onChange={(e) => updateField({ redPanelHeight: Number(e.target.value) })}
-                />
-              </div>
+              )}
 
               <div className="two-col">
                 <div className="slider-row">
@@ -1951,7 +2032,13 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
           <section className="control-section">
             <div className="section-heading">
               <span className="step-badge">২</span>
-              <h2>{cardState.mode === "video" ? "সংবাদের ভিডিও" : "সংবাদের ছবি"}</h2>
+              <h2>
+                {cardState.mode === "video"
+                  ? "সংবাদের ভিডিও"
+                  : cardState.mode === "quote"
+                  ? "বক্তার ছবি"
+                  : "সংবাদের ছবি"}
+              </h2>
             </div>
 
             {cardState.mode === "video" ? (
@@ -2047,12 +2134,14 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
               </>
             ) : (
               <>
-                <label className="field-label">ছবি আপলোড করুন</label>
+                <label className="field-label">
+                  {cardState.mode === "quote" ? "বক্তার ছবি আপলোড করুন" : "ছবি আপলোড করুন"}
+                </label>
                 <div
                   className={`dropzone${dragActive ? " dragover" : ""}`}
                   tabIndex={0}
                   role="button"
-                  aria-label="ছবি আপলোড করুন"
+                  aria-label={cardState.mode === "quote" ? "বক্তার ছবি আপলোড করুন" : "ছবি আপলোড করুন"}
                   onClick={() => photoInputRef.current?.click()}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
@@ -2519,7 +2608,9 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" y1="15" x2="12" y2="3" />
               </svg>
-              কার্ড ডাউনলোড করুন (PNG)
+              {cardState.mode === "quote"
+                ? "উক্তি কার্ড ডাউনলোড করুন (PNG)"
+                : "কার্ড ডাউনলোড করুন (PNG)"}
             </button>
           )}
         </div>

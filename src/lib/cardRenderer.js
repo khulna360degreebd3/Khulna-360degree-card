@@ -974,6 +974,379 @@ function drawNewsOverlayLayers(ctx, state, assets, sutonnyInstalled, panelTop, r
   return layout.hlSize;
 }
 
+function drawQuoteTextBlock(ctx, state, sutonnyInstalled, boxLeft, boxRight, zoneTop, zoneBottom) {
+  const maxTextW = Math.max(80, boxRight - boxLeft);
+  const align = state.headlineAlign || "center";
+  const offsetY = Math.max(-80, Math.min(80, Number(state.headlineOffsetY) || 0));
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(boxLeft - 6, zoneTop - 6, maxTextW + 12, Math.max(40, zoneBottom - zoneTop + 12));
+  ctx.clip();
+
+  const subTrimmed = String(state.subHeadline || "").trim();
+  let subInfo = null;
+  let subSize = 30;
+  let subLines = [];
+  let subLineH = 0;
+  let subBlockH = 0;
+  if (subTrimmed) {
+    subInfo = resolveFontAndText(subTrimmed, state.subFont, sutonnyInstalled);
+    subSize = Math.max(18, Math.min(54, Number(state.subFontSize) || 30));
+    ctx.save();
+    ctx.font = `${subInfo.subWeight} ${subSize}px ${subInfo.fontFamily}`;
+    subLines = wrapStyledLines(
+      ctx,
+      subInfo.text,
+      maxTextW,
+      state.subColor || "#FFE066",
+      state.subColor || "#FFE066",
+      false
+    ).slice(0, 2);
+    ctx.restore();
+    subLineH = Math.round(subSize * 1.24);
+    subBlockH = subLines.length * subLineH;
+  }
+
+  const drawSubLinesAt = (startY) => {
+    if (!subInfo || subLines.length === 0) return;
+    ctx.save();
+    ctx.font = `${subInfo.subWeight} ${subSize}px ${subInfo.fontFamily}`;
+    ctx.textBaseline = "top";
+    ctx.fillStyle = state.subColor || "#FFE066";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.32)";
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    const subX =
+      align === "left" ? boxLeft : align === "right" ? boxRight : (boxLeft + boxRight) / 2;
+    ctx.textAlign = align;
+    let curY = startY;
+    for (const lineTokens of subLines) {
+      const lineStr = lineTokens.map((t) => t.word).join(" ");
+      ctx.fillText(lineStr, subX, curY, maxTextW);
+      curY += subLineH;
+    }
+    ctx.restore();
+  };
+
+  const hlTrimmed = String(state.headline || "").trim();
+  if (!hlTrimmed) {
+    if (subLines.length > 0) {
+      drawSubLinesAt(zoneTop + 4 + offsetY);
+    }
+    if (!state.isExporting) {
+      const placeholderTop = zoneTop + (subLines.length > 0 ? subBlockH + 14 : 0);
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+      ctx.font = '700 38px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        "উক্তি বা বক্তব্য এখানে দেখানো হবে",
+        (boxLeft + boxRight) / 2,
+        (placeholderTop + zoneBottom) / 2,
+        maxTextW
+      );
+      ctx.restore();
+    }
+    ctx.restore();
+    return 0;
+  }
+
+  const subGap = subLines.length > 0 ? 12 : 0;
+  const subReservedH = subLines.length > 0 ? subBlockH + subGap : 0;
+  const totalZoneH = Math.max(40, zoneBottom - zoneTop);
+  const hlAvailH = Math.max(40, totalZoneH - subReservedH);
+
+  const hlInfo = resolveFontAndText(hlTrimmed, state.headlineFont, sutonnyInstalled);
+  const layout = computeHeadlineLayout(ctx, hlInfo, state, maxTextW, hlAvailH, 54);
+
+  const combinedH = subReservedH + layout.blockHeight;
+  const blockStartY =
+    zoneTop + Math.max(0, Math.round((totalZoneH - combinedH) / 2)) + offsetY;
+
+  if (subLines.length > 0) {
+    drawSubLinesAt(blockStartY);
+  }
+
+  ctx.save();
+  ctx.font = `${hlInfo.headlineWeight} ${layout.hlSize}px ${hlInfo.fontFamily}`;
+  applyHeadlineShadow(ctx, state);
+  drawAlignedHeadlineLines(
+    ctx,
+    layout.lines,
+    blockStartY + subReservedH,
+    layout.lineHeight,
+    maxTextW,
+    align,
+    boxLeft,
+    boxRight
+  );
+  ctx.restore();
+  ctx.restore();
+
+  return layout.hlSize;
+}
+
+function drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, centerY, textMaxW, nameSize = 36) {
+  const speakerName = String(state.speakerName || "").trim();
+  const speakerTitle = String(state.speakerTitle || "").trim();
+
+  ctx.save();
+  ctx.textAlign = "left";
+  if (!speakerName && !speakerTitle) {
+    if (!state.isExporting) {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.30)";
+      ctx.font = '600 24px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+      ctx.textBaseline = "middle";
+      ctx.fillText("বক্তার নাম ও পদবি এখানে দেখানো হবে", textX, centerY, textMaxW);
+    }
+    ctx.restore();
+    return;
+  }
+
+  const fontKey = state.headlineFont === "SutonnyMJ" ? "SutonnyMJ" : "Hind Siliguri";
+  const nameInfo = speakerName
+    ? resolveFontAndText(speakerName, fontKey, sutonnyInstalled)
+    : null;
+  const titleInfo = speakerTitle
+    ? resolveFontAndText(speakerTitle, fontKey, sutonnyInstalled)
+    : null;
+
+  const titleSize = 24;
+  const titleLineH = 31;
+  let titleLines = [];
+  if (titleInfo) {
+    ctx.font = `600 ${titleSize}px ${titleInfo.fontFamily}`;
+    titleLines = wrapStyledLines(
+      ctx,
+      titleInfo.text,
+      textMaxW,
+      "rgba(255, 245, 214, 0.92)",
+      "rgba(255, 245, 214, 0.92)",
+      false
+    ).slice(0, 2);
+  }
+
+  const nameH = nameInfo ? Math.round(nameSize * 1.18) : 0;
+  const barH = 4;
+  const barGapTop = nameInfo ? 10 : 0;
+  const barGapBottom = titleLines.length > 0 ? 12 : 0;
+  const titleH = titleLines.length * titleLineH;
+  const totalH = nameH + barGapTop + barH + barGapBottom + titleH;
+
+  let curY = centerY - totalH / 2;
+  ctx.textBaseline = "top";
+
+  if (nameInfo) {
+    ctx.save();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `800 ${nameSize}px ${nameInfo.fontFamily}`;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    ctx.fillText(nameInfo.text, textX, curY, textMaxW);
+    ctx.restore();
+    curY += nameH + barGapTop;
+  }
+
+  ctx.fillStyle = "#FFE066";
+  roundedRectPath(ctx, textX, curY, Math.min(84, textMaxW), barH, 2);
+  ctx.fill();
+  curY += barH + barGapBottom;
+
+  if (titleInfo && titleLines.length > 0) {
+    ctx.fillStyle = "rgba(255, 245, 214, 0.92)";
+    ctx.font = `600 ${titleSize}px ${titleInfo.fontFamily}`;
+    for (const lineTokens of titleLines) {
+      const lineStr = lineTokens.map((t) => t.word).join(" ");
+      ctx.fillText(lineStr, textX, curY, textMaxW);
+      curY += titleLineH;
+    }
+  }
+  ctx.restore();
+}
+
+function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
+  // 1. Rich full-card broadcast red globe/radar background
+  drawRedNewsBackground(ctx, 0, CARD_HEIGHT_NO_AD, assets.redNewsBg);
+
+  // Subtle top & bottom vignette so the golden logo and quote card pop cleanly
+  const topVig = ctx.createLinearGradient(0, 0, 0, 175);
+  topVig.addColorStop(0.0, "rgba(0, 0, 0, 0.24)");
+  topVig.addColorStop(1.0, "rgba(0, 0, 0, 0.0)");
+  ctx.fillStyle = topVig;
+  ctx.fillRect(0, 0, CARD_WIDTH, 175);
+
+  const botVig = ctx.createLinearGradient(0, CARD_HEIGHT_NO_AD - 190, 0, CARD_HEIGHT_NO_AD);
+  botVig.addColorStop(0.0, "rgba(0, 0, 0, 0.0)");
+  botVig.addColorStop(1.0, "rgba(0, 0, 0, 0.18)");
+  ctx.fillStyle = botVig;
+  ctx.fillRect(0, CARD_HEIGHT_NO_AD - 190, CARD_WIDTH, 190);
+
+  // 2. Top-left transparent golden logo & top-right silver-grey date ribbon
+  drawTopLeftLogo(ctx, assets);
+  drawTopRightDateRibbon(ctx, state, sutonnyInstalled);
+
+  // 3. Borderless full-card quote layout directly over the red globe/radar background
+  const hasFooter =
+    state.showFooterLeft !== false ||
+    state.showFooterCenter !== false ||
+    state.showFooterRight !== false;
+  const contentTop = 178;
+  const contentBottom = hasFooter ? 976 : 1054;
+
+  const quoteLayout = state.quoteLayout === "split" ? "split" : "circle";
+
+  if (quoteLayout === "split") {
+    const picW = 446;
+    const picH = contentBottom - contentTop - 10;
+    const picX = CARD_WIDTH - 36 - picW;
+    const picY = contentTop + 4;
+
+    // Right vertical framed portrait
+    ctx.save();
+    roundedRectPath(ctx, picX, picY, picW, picH, 22);
+    ctx.clip();
+    drawCoverImage(
+      ctx,
+      assets.photoImg,
+      picX,
+      picY,
+      picW,
+      picH,
+      state.zoom,
+      state.offsetX,
+      state.offsetY,
+      state.photoFitMode || "cover",
+      Boolean(state.photoFlipX),
+      "photo"
+    );
+    if (state.isDraggingPhoto === true) {
+      drawPhotoDragGuide(ctx, picX, picY, picW, picH, false);
+    }
+    ctx.restore();
+
+    ctx.save();
+    roundedRectPath(ctx, picX, picY, picW, picH, 22);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(255, 224, 102, 0.78)";
+    ctx.stroke();
+    ctx.restore();
+
+    // Left column: opening quote mark, quote text, speaker attribution
+    const leftX = 46;
+    const leftRight = picX - 30;
+    const speakerTop = contentBottom - 180;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(255, 224, 102, 0.28)";
+    ctx.font = "900 130px Georgia, serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText("“", leftX - 4, contentTop);
+    ctx.restore();
+
+    const hlSize = drawQuoteTextBlock(
+      ctx,
+      state,
+      sutonnyInstalled,
+      leftX,
+      leftRight,
+      contentTop + 72,
+      speakerTop - 20
+    );
+
+    drawSpeakerAttribution(
+      ctx,
+      state,
+      sutonnyInstalled,
+      leftX,
+      (speakerTop + contentBottom) / 2,
+      leftRight - leftX,
+      36
+    );
+
+    return hlSize;
+  }
+
+  // Default "circle" layout: spacious quote top, large circular portrait on bottom-right, speaker attribution bottom-left
+  const avatarR = 136;
+  const avatarCx = CARD_WIDTH - 46 - avatarR;
+  const avatarCy = contentBottom - 10 - avatarR;
+  const quoteBottom = avatarCy - avatarR - 22;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(255, 224, 102, 0.26)";
+  ctx.font = "900 156px Georgia, serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText("“", 40, contentTop - 4);
+
+  ctx.fillStyle = "rgba(255, 224, 102, 0.16)";
+  ctx.font = "900 120px Georgia, serif";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  ctx.fillText("”", CARD_WIDTH - 48, quoteBottom - 98);
+  ctx.restore();
+
+  const hlSize = drawQuoteTextBlock(
+    ctx,
+    state,
+    sutonnyInstalled,
+    54,
+    CARD_WIDTH - 54,
+    contentTop + 8,
+    quoteBottom
+  );
+
+  // Large circular speaker portrait on the bottom-right with soft drop shadow
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 6;
+  ctx.beginPath();
+  ctx.arc(avatarCx, avatarCy, avatarR + 6, 0, Math.PI * 2);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(avatarCx, avatarCy, avatarR + 6, 0, Math.PI * 2);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#FFE066";
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(avatarCx, avatarCy, avatarR, 0, Math.PI * 2);
+  ctx.clip();
+  drawCoverImage(
+    ctx,
+    assets.photoImg,
+    avatarCx - avatarR,
+    avatarCy - avatarR,
+    avatarR * 2,
+    avatarR * 2,
+    state.zoom,
+    state.offsetX,
+    state.offsetY,
+    state.photoFitMode || "cover",
+    Boolean(state.photoFlipX),
+    "photo"
+  );
+  if (state.isDraggingPhoto === true) {
+    drawPhotoDragGuide(ctx, avatarCx - avatarR, avatarCy - avatarR, avatarR * 2, avatarR * 2, true);
+  }
+  ctx.restore();
+
+  const textX = 54;
+  const textMaxW = avatarCx - avatarR - 36 - textX;
+  drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, avatarCy, textMaxW, 40);
+
+  return hlSize;
+}
+
 export function buildStaticCardOverlay(state, assets, sutonnyInstalled, exportScale = 1) {
   if (typeof document === "undefined") return null;
   const safeScale = Math.max(0.25, Math.min(2, Number(exportScale) || 1));
@@ -1066,13 +1439,10 @@ export function renderCard(canvas, state, assets, sutonnyInstalled, exportScale 
   ctx.fillRect(0, 0, CARD_WIDTH, cardHeight);
 
   const mediaType = state.mode === "video" ? "video" : "photo";
-  const computedHeadlineFontSize = renderNewsCard(
-    ctx,
-    state,
-    assets,
-    sutonnyInstalled,
-    mediaType
-  );
+  const computedHeadlineFontSize =
+    state.mode === "quote"
+      ? renderQuoteCard(ctx, state, assets, sutonnyInstalled)
+      : renderNewsCard(ctx, state, assets, sutonnyInstalled, mediaType);
 
   drawFooter(ctx, state, sutonnyInstalled, CARD_HEIGHT_NO_AD);
   drawCustomAdBanner(ctx, state, assets);
