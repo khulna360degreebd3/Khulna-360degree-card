@@ -1422,8 +1422,113 @@ export function renderVideoFrameWithOverlay(canvas, state, assets, overlay, expo
   ctx.restore();
 }
 
+function drawNewsTopBox(ctx, state, sutonnyInstalled) {
+  if (state.mode !== "news" || state.topBoxEnabled !== true) return null;
+
+  const raw = String(state.topBoxText || "").trim();
+  if (!raw && state.isExporting) return null;
+
+  const displayText = raw || "বক্সের টেক্সট লিখুন";
+  const textColor = raw ? state.topBoxTextColor || "#FFFFFF" : "rgba(255, 255, 255, 0.72)";
+  const bgColor = state.topBoxBgColor || "#D9040B";
+  const info = resolveFontAndText(
+    displayText,
+    state.headlineFont || "Hind Siliguri",
+    sutonnyInstalled
+  );
+  const size = Math.max(18, Math.min(68, Number(state.topBoxFontSize) || 32));
+  const maxContentW = 860;
+
+  ctx.save();
+  ctx.font = `700 ${size}px ${info.fontFamily}`;
+  const lines = wrapStyledLines(ctx, info.text, maxContentW, textColor, textColor, false).slice(0, 4);
+  const lineTexts = lines.map((tokens) => tokens.map((t) => t.word).join(" "));
+  let actualTextW = 0;
+  for (const lt of lineTexts) {
+    actualTextW = Math.max(actualTextW, ctx.measureText(lt).width);
+  }
+
+  const padX = Math.max(22, Math.round(size * 0.85));
+  const padY = Math.max(12, Math.round(size * 0.42));
+  const lineH = Math.round(size * 1.28);
+
+  ctx.textBaseline = "alphabetic";
+  const firstMetrics = ctx.measureText(lineTexts[0] || "");
+  const lastMetrics = ctx.measureText(lineTexts[lineTexts.length - 1] || "");
+  const topAscent =
+    Number.isFinite(firstMetrics.actualBoundingBoxAscent) &&
+    firstMetrics.actualBoundingBoxAscent > 0
+      ? firstMetrics.actualBoundingBoxAscent
+      : size * 0.72;
+  const botDescent =
+    Number.isFinite(lastMetrics.actualBoundingBoxDescent) &&
+    lastMetrics.actualBoundingBoxDescent >= 0
+      ? lastMetrics.actualBoundingBoxDescent
+      : size * 0.22;
+  const visualBlockH = Math.max(0, lineTexts.length - 1) * lineH + topAscent + botDescent;
+
+  const boxW = Math.min(CARD_WIDTH - 40, Math.max(110, Math.round(actualTextW + padX * 2)));
+  const boxH = Math.max(48, Math.round(visualBlockH + padY * 2));
+
+  const cx = Math.max(
+    boxW / 2 + 12,
+    Math.min(CARD_WIDTH - boxW / 2 - 12, Number(state.topBoxX ?? 540))
+  );
+  const cy = Math.max(
+    boxH / 2 + 12,
+    Math.min(CARD_HEIGHT_NO_AD - boxH / 2 - 12, Number(state.topBoxY ?? 650))
+  );
+  const bx = Math.round(cx - boxW / 2);
+  const by = Math.round(cy - boxH / 2);
+
+  // Soft drop shadow + filled rounded box
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 4;
+  roundedRectPath(ctx, bx, by, boxW, boxH, 12);
+  ctx.fillStyle = bgColor;
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp subtle white border
+  ctx.save();
+  roundedRectPath(ctx, bx, by, boxW, boxH, 12);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.80)";
+  ctx.stroke();
+  ctx.restore();
+
+  // Dashed selection outline while dragging on preview canvas
+  if (state.isDraggingTopBox === true && !state.isExporting) {
+    ctx.save();
+    ctx.setLineDash([8, 6]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#38BDF8";
+    roundedRectPath(ctx, bx - 5, by - 5, boxW + 10, boxH + 10, 15);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Optically centered text lines inside box using real glyph ascent/descent metrics
+  const boxCenterX = bx + boxW / 2;
+  const boxCenterY = by + boxH / 2;
+  const firstBaselineY = boxCenterY - visualBlockH / 2 + topAscent;
+  ctx.fillStyle = textColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  for (let i = 0; i < lineTexts.length; i++) {
+    ctx.fillText(lineTexts[i], boxCenterX, firstBaselineY + i * lineH, boxW - padX * 1.4);
+  }
+  ctx.restore();
+
+  return { x: bx, y: by, w: boxW, h: boxH, cx, cy };
+}
+
 export function renderCard(canvas, state, assets, sutonnyInstalled, exportScale = 1) {
-  if (!canvas) return { usedSutonnyFallback: false, computedHeadlineFontSize: 0 };
+  if (!canvas) {
+    return { usedSutonnyFallback: false, computedHeadlineFontSize: 0, topBoxRect: null };
+  }
   const safeScale = Math.max(0.25, Math.min(2, Number(exportScale) || 1));
   const cardHeight = state.selectedAdId === "none" ? CARD_HEIGHT_NO_AD : CARD_HEIGHT;
   const targetW = Math.round(CARD_WIDTH * safeScale);
@@ -1447,6 +1552,7 @@ export function renderCard(canvas, state, assets, sutonnyInstalled, exportScale 
 
   drawFooter(ctx, state, sutonnyInstalled, CARD_HEIGHT_NO_AD);
   drawCustomAdBanner(ctx, state, assets);
+  const topBoxRect = drawNewsTopBox(ctx, state, sutonnyInstalled);
   ctx.restore();
 
   const anySutonnySelected =
@@ -1458,5 +1564,6 @@ export function renderCard(canvas, state, assets, sutonnyInstalled, exportScale 
   return {
     usedSutonnyFallback: anySutonnySelected && !sutonnyInstalled,
     computedHeadlineFontSize,
+    topBoxRect,
   };
 }

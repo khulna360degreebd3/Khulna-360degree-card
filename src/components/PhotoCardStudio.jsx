@@ -41,12 +41,33 @@ const HEADLINE_SWATCHES = [
   { color: "#F8FAFC", title: "অফ-হোয়াইট" },
 ];
 
+const TOP_BOX_BG_SWATCHES = [
+  { color: "#D9040B", title: "লাল" },
+  { color: "#FFE066", title: "হলুদ" },
+  { color: "#FFFFFF", title: "সাদা" },
+  { color: "#111827", title: "কালো" },
+];
+
+const TOP_BOX_TEXT_SWATCHES = [
+  { color: "#FFFFFF", title: "সাদা" },
+  { color: "#111111", title: "কালো" },
+  { color: "#FFE066", title: "হলুদ" },
+  { color: "#C80008", title: "লাল" },
+];
+
 const INITIAL_STATE = {
   mode: "news",
   quoteLayout: "circle",
   quoteImageSize: 430,
   speakerName: "",
   speakerTitle: "",
+  topBoxEnabled: false,
+  topBoxText: "ব্রেকিং নিউজ",
+  topBoxX: 540,
+  topBoxY: 650,
+  topBoxFontSize: 32,
+  topBoxBgColor: "#D9040B",
+  topBoxTextColor: "#FFFFFF",
   photoFitMode: "cover",
   photoFlipX: false,
   zoom: 100,
@@ -78,7 +99,7 @@ const INITIAL_STATE = {
   footerHandle: "@khulna360degree",
   footerCta: "বিস্তারিত কমেন্টে",
   showFooterLeft: true,
-  showFooterCenter: true,
+  showFooterCenter: false,
   showFooterRight: true,
   urlFontSize: 33,
   urlFont: "Arial",
@@ -211,6 +232,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   const [usedSutonnyFallback, setUsedSutonnyFallback] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+  const [isDraggingTopBox, setIsDraggingTopBox] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const [assetsVersion, setAssetsVersion] = useState(0);
   const [videoMeta, setVideoMeta] = useState({ name: "", duration: 0, url: "" });
@@ -247,8 +269,11 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
   });
   const activePointersRef = useRef(new Map());
   const latestTransformRef = useRef({ zoom: 100, offsetX: 0, offsetY: 0 });
+  const topBoxRectRef = useRef(null);
+  const latestTopBoxPosRef = useRef({ x: 540, y: 650 });
   const panStateRef = useRef({
     dragging: false,
+    target: "photo",
     startX: 0,
     startY: 0,
     origX: 0,
@@ -385,6 +410,13 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     };
   }, [cardState.zoom, cardState.offsetX, cardState.offsetY]);
 
+  useEffect(() => {
+    latestTopBoxPosRef.current = {
+      x: Number(cardState.topBoxX ?? 540),
+      y: Number(cardState.topBoxY ?? 650),
+    };
+  }, [cardState.topBoxX, cardState.topBoxY]);
+
   // Render canvas whenever state or assets change
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -399,7 +431,13 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       dateLine2 = parts[1] ? parts[1].trim() : formatted.line2;
     }
 
-    const renderState = { ...cardState, dateLine1, dateLine2, isDraggingPhoto };
+    const renderState = {
+      ...cardState,
+      dateLine1,
+      dateLine2,
+      isDraggingPhoto,
+      isDraggingTopBox,
+    };
     latestRenderStateRef.current = { state: renderState, sutonnyInstalled };
 
     const result = renderCard(
@@ -408,6 +446,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       assetsRef.current,
       sutonnyInstalled
     );
+    topBoxRectRef.current = result?.topBoxRect || null;
     if (cardState.mode === "video") {
       previewOverlayRef.current = buildStaticCardOverlay(
         renderState,
@@ -419,7 +458,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       previewOverlayRef.current = null;
     }
     setUsedSutonnyFallback(Boolean(result?.usedSutonnyFallback));
-  }, [cardState, isDraggingPhoto, sutonnyInstalled, assetsVersion]);
+  }, [cardState, isDraggingPhoto, isDraggingTopBox, sutonnyInstalled, assetsVersion]);
 
   // Keep <video> mute state synced with toggle
   useEffect(() => {
@@ -1355,13 +1394,22 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     const needsCleanRender =
       !String(latestState.headline || "").trim() ||
       latestState.isDraggingPhoto ||
+      latestState.isDraggingTopBox ||
+      (latestState.mode === "news" &&
+        latestState.topBoxEnabled &&
+        !String(latestState.topBoxText || "").trim()) ||
       (latestState.mode === "quote" &&
         !String(latestState.speakerName || "").trim() &&
         !String(latestState.speakerTitle || "").trim());
     if (needsCleanRender) {
       renderCard(
         canvas,
-        { ...latestState, isDraggingPhoto: false, isExporting: true },
+        {
+          ...latestState,
+          isDraggingPhoto: false,
+          isDraggingTopBox: false,
+          isExporting: true,
+        },
         assetsRef.current,
         hasSutonny,
         1
@@ -1424,16 +1472,45 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
 
     if (pts.length === 1) {
       pinchStateRef.current.active = false;
-      panStateRef.current = {
-        dragging: true,
-        startX: pts[0].x,
-        startY: pts[0].y,
-        origX: latestTransformRef.current.offsetX,
-        origY: latestTransformRef.current.offsetY,
-      };
-      setIsDraggingPhoto(true);
+      const rect = canvas.getBoundingClientRect();
+      const scale = rect.width ? CARD_WIDTH / rect.width : 1;
+      const canvasX = (pts[0].x - rect.left) * scale;
+      const canvasY = (pts[0].y - rect.top) * scale;
+      const box = topBoxRectRef.current;
+      const hitPad = 14;
+      const hitTopBox =
+        cardState.mode === "news" &&
+        cardState.topBoxEnabled &&
+        box &&
+        canvasX >= box.x - hitPad &&
+        canvasX <= box.x + box.w + hitPad &&
+        canvasY >= box.y - hitPad &&
+        canvasY <= box.y + box.h + hitPad;
+
+      if (hitTopBox) {
+        panStateRef.current = {
+          dragging: true,
+          target: "topBox",
+          startX: pts[0].x,
+          startY: pts[0].y,
+          origX: latestTopBoxPosRef.current.x,
+          origY: latestTopBoxPosRef.current.y,
+        };
+        setIsDraggingTopBox(true);
+      } else {
+        panStateRef.current = {
+          dragging: true,
+          target: "photo",
+          startX: pts[0].x,
+          startY: pts[0].y,
+          origX: latestTransformRef.current.offsetX,
+          origY: latestTransformRef.current.offsetY,
+        };
+        setIsDraggingPhoto(true);
+      }
     } else if (pts.length >= 2) {
       panStateRef.current.dragging = false;
+      setIsDraggingTopBox(false);
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       pinchStateRef.current = {
         active: true,
@@ -1475,10 +1552,17 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
     if (pts.length === 1 && panStateRef.current.dragging) {
       const dx = (pts[0].x - panStateRef.current.startX) * scale;
       const dy = (pts[0].y - panStateRef.current.startY) * scale;
-      updateField({
-        offsetX: clampPan(panStateRef.current.origX + dx),
-        offsetY: clampPan(panStateRef.current.origY + dy),
-      });
+      if (panStateRef.current.target === "topBox") {
+        updateField({
+          topBoxX: Math.max(40, Math.min(CARD_WIDTH - 40, Math.round(panStateRef.current.origX + dx))),
+          topBoxY: Math.max(30, Math.min(CARD_HEIGHT_NO_AD - 30, Math.round(panStateRef.current.origY + dy))),
+        });
+      } else {
+        updateField({
+          offsetX: clampPan(panStateRef.current.origX + dx),
+          offsetY: clampPan(panStateRef.current.origY + dy),
+        });
+      }
     }
   };
 
@@ -1489,6 +1573,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       pinchStateRef.current.active = false;
       panStateRef.current = {
         dragging: true,
+        target: "photo",
         startX: pts[0].x,
         startY: pts[0].y,
         origX: latestTransformRef.current.offsetX,
@@ -1498,6 +1583,7 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
       panStateRef.current.dragging = false;
       pinchStateRef.current.active = false;
       setIsDraggingPhoto(false);
+      setIsDraggingTopBox(false);
     }
   };
 
@@ -2040,6 +2126,163 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                 </>
               )}
             </div>
+
+            {cardState.mode === "news" && (
+              <div className="subcard">
+                <div
+                  className="highlight-row"
+                  style={{ padding: 0, background: "transparent", border: "none" }}
+                >
+                  <label className="checkbox-label" htmlFor="topBoxEnabledToggle">
+                    <input
+                      id="topBoxEnabledToggle"
+                      type="checkbox"
+                      checked={cardState.topBoxEnabled ?? false}
+                      onChange={(e) => updateField({ topBoxEnabled: e.target.checked })}
+                    />
+                    <span>উপরের টেক্সট বক্স (Movable Box)</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ padding: "5px 10px", fontSize: "12px" }}
+                    onClick={() =>
+                      updateField({
+                        topBoxX: 540,
+                        topBoxY: 650,
+                        topBoxFontSize: 32,
+                        topBoxBgColor: "#D9040B",
+                        topBoxTextColor: "#FFFFFF",
+                      })
+                    }
+                  >
+                    রিসেট
+                  </button>
+                </div>
+
+                {cardState.topBoxEnabled && (
+                  <>
+                    <div className="field-group">
+                      <label className="field-label" htmlFor="topBoxTextInput">
+                        বক্সের লেখা (Box Text)
+                      </label>
+                      <textarea
+                        id="topBoxTextInput"
+                        className="textarea-input"
+                        rows={2}
+                        value={cardState.topBoxText ?? ""}
+                        onChange={(e) => updateField({ topBoxText: e.target.value })}
+                        placeholder="যেমন: ব্রেকিং নিউজ / খুলনা / এক্সক্লুসিভ"
+                      />
+                      <span className="hint-text">
+                        টিপস: কার্ডের ওপর বক্সটি মাউস বা আঙুল দিয়ে টেনে যেকোনো জায়গায় সরাতে পারবেন
+                      </span>
+                    </div>
+
+                    <div className="slider-row">
+                      <div className="slider-header">
+                        <span>ফন্ট সাইজ</span>
+                        <span className="slider-value">{cardState.topBoxFontSize ?? 32}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={18}
+                        max={68}
+                        value={cardState.topBoxFontSize ?? 32}
+                        onChange={(e) => updateField({ topBoxFontSize: Number(e.target.value) })}
+                      />
+                    </div>
+
+                    <div className="two-col">
+                      <div className="slider-row">
+                        <div className="slider-header">
+                          <span>বাম-ডান (X)</span>
+                          <span className="slider-value">{cardState.topBoxX ?? 540}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={40}
+                          max={1040}
+                          value={cardState.topBoxX ?? 540}
+                          onChange={(e) => updateField({ topBoxX: Number(e.target.value) })}
+                        />
+                      </div>
+                      <div className="slider-row">
+                        <div className="slider-header">
+                          <span>উপর-নিচ (Y)</span>
+                          <span className="slider-value">{cardState.topBoxY ?? 650}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={30}
+                          max={1050}
+                          value={cardState.topBoxY ?? 650}
+                          onChange={(e) => updateField({ topBoxY: Number(e.target.value) })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="two-col color-section">
+                      <div>
+                        <label className="field-label">বক্সের রং</label>
+                        <div className="swatch-bar">
+                          {TOP_BOX_BG_SWATCHES.map((s) => (
+                            <button
+                              key={s.color}
+                              type="button"
+                              className={`swatch${
+                                (cardState.topBoxBgColor || "#D9040B").toLowerCase() ===
+                                s.color.toLowerCase()
+                                  ? " active"
+                                  : ""
+                              }`}
+                              style={{ background: s.color }}
+                              title={s.title}
+                              onClick={() => updateField({ topBoxBgColor: s.color })}
+                            />
+                          ))}
+                          <label className="swatch swatch-picker" title="কাস্টম রং">
+                            <input
+                              type="color"
+                              value={cardState.topBoxBgColor || "#D9040B"}
+                              onChange={(e) => updateField({ topBoxBgColor: e.target.value })}
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="field-label">লেখার রং</label>
+                        <div className="swatch-bar">
+                          {TOP_BOX_TEXT_SWATCHES.map((s) => (
+                            <button
+                              key={s.color}
+                              type="button"
+                              className={`swatch${
+                                (cardState.topBoxTextColor || "#FFFFFF").toLowerCase() ===
+                                s.color.toLowerCase()
+                                  ? " active"
+                                  : ""
+                              }`}
+                              style={{ background: s.color }}
+                              title={s.title}
+                              onClick={() => updateField({ topBoxTextColor: s.color })}
+                            />
+                          ))}
+                          <label className="swatch swatch-picker" title="কাস্টম রং">
+                            <input
+                              type="color"
+                              value={cardState.topBoxTextColor || "#FFFFFF"}
+                              onChange={(e) => updateField({ topBoxTextColor: e.target.value })}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </section>
 
           <div className="divider" />
