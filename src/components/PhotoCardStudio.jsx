@@ -1956,6 +1956,41 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                   <span className="char-count">{toBanglaDigits(headlineLength)} অক্ষর</span>
                 </div>
               </div>
+
+              <div className="slider-row">
+                <div className="slider-header">
+                  <span>উপ-শিরোনাম ফন্ট সাইজ (Sub Font Size)</span>
+                  <span className="slider-value">{cardState.subFontSize}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={18}
+                  max={72}
+                  value={cardState.subFontSize}
+                  onChange={(e) => updateField({ subFontSize: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="slider-row">
+                <div className="slider-header">
+                  <span>মূল শিরোনাম ফন্ট সাইজ (Headline Font Size)</span>
+                  <span className="slider-value">
+                    {cardState.headlineFontSize}px{cardState.headlineAutoFit ? " (অটো)" : ""}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={28}
+                  max={110}
+                  value={cardState.headlineFontSize}
+                  onChange={(e) =>
+                    updateField({
+                      headlineFontSize: Number(e.target.value),
+                      headlineAutoFit: false,
+                    })
+                  }
+                />
+              </div>
             </div>
 
             <div className="section-headline-style">
@@ -2063,20 +2098,6 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
 
               <div className="mobile-section-label">ফন্ট, রং ও শ্যাডো</div>
 
-              <div className="slider-row">
-                <div className="slider-header">
-                  <span>উপ-শিরোনাম ফন্ট সাইজ (Sub Font Size)</span>
-                  <span className="slider-value">{cardState.subFontSize}px</span>
-                </div>
-                <input
-                  type="range"
-                  min={18}
-                  max={72}
-                  value={cardState.subFontSize}
-                  onChange={(e) => updateField({ subFontSize: Number(e.target.value) })}
-                />
-              </div>
-
               <div className="field-group">
                 <label className="field-label" htmlFor="subFontSelect">উপ-শিরোনাম ফন্ট (Sub Font)</label>
                 <select
@@ -2091,27 +2112,6 @@ export default function PhotoCardStudio({ adminEmail = "" }) {
                     </option>
                   ))}
                 </select>
-              </div>
-
-              <div className="slider-row">
-                <div className="slider-header">
-                  <span>মূল শিরোনাম ফন্ট সাইজ (Headline Font Size)</span>
-                  <span className="slider-value">
-                    {cardState.headlineFontSize}px{cardState.headlineAutoFit ? " (অটো)" : ""}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={28}
-                  max={110}
-                  value={cardState.headlineFontSize}
-                  onChange={(e) =>
-                    updateField({
-                      headlineFontSize: Number(e.target.value),
-                      headlineAutoFit: false,
-                    })
-                  }
-                />
               </div>
 
               <div className="field-group">
