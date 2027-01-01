@@ -1088,21 +1088,137 @@ function drawQuoteTextBlock(ctx, state, sutonnyInstalled, boxLeft, boxRight, zon
   return layout.hlSize;
 }
 
-function drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, centerY, textMaxW, nameSize = 36) {
+function parseStyledParagraphs(rawText) {
+  const paragraphs = String(rawText || "").split(/\r?\n/);
+  const result = [];
+
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) continue;
+
+    const segments = [];
+    const regex = /\*([^*]+)\*/g;
+    let lastIdx = 0;
+    let match;
+    let hasExplicitAsterisks = false;
+    while ((match = regex.exec(trimmed)) !== null) {
+      hasExplicitAsterisks = true;
+      if (match.index > lastIdx) {
+        segments.push({ text: trimmed.slice(lastIdx, match.index), explicitHighlight: false });
+      }
+      segments.push({ text: match[1], explicitHighlight: true });
+      lastIdx = regex.lastIndex;
+    }
+    if (lastIdx < trimmed.length) {
+      segments.push({ text: trimmed.slice(lastIdx), explicitHighlight: false });
+    }
+
+    const tokens = [];
+    for (const seg of segments) {
+      const words = seg.text.split(/\s+/).filter(Boolean);
+      for (const w of words) {
+        tokens.push({ word: w, explicitHighlight: seg.explicitHighlight });
+      }
+    }
+    if (tokens.length > 0) {
+      result.push({ tokens, hasExplicitAsterisks });
+    }
+  }
+  return result;
+}
+
+function wrapStyledLinesLShaped(
+  ctx,
+  rawText,
+  startY,
+  lineHeight,
+  topW,
+  sideW,
+  splitY,
+  defaultColor,
+  highlightColor,
+  twoToneEnabled
+) {
+  const paragraphs = parseStyledParagraphs(rawText);
+  const lines = [];
+  let curY = startY;
+
+  for (const para of paragraphs) {
+    let currentTokens = [];
+    let currentIsSide = curY + lineHeight * 0.92 > splitY;
+    let currentMaxW = currentIsSide ? sideW : topW;
+
+    for (const tok of para.tokens) {
+      if (currentTokens.length === 0) {
+        currentIsSide = curY + lineHeight * 0.92 > splitY;
+        currentMaxW = currentIsSide ? sideW : topW;
+      }
+      const testLine = currentTokens.map((t) => t.word).concat(tok.word).join(" ");
+      if (currentTokens.length > 0 && ctx.measureText(testLine).width > currentMaxW) {
+        lines.push({
+          tokens: currentTokens,
+          hasExplicitAsterisks: para.hasExplicitAsterisks,
+          isSide: currentIsSide,
+          maxW: currentMaxW,
+          yOffset: curY - startY,
+        });
+        curY += lineHeight;
+        currentIsSide = curY + lineHeight * 0.92 > splitY;
+        currentMaxW = currentIsSide ? sideW : topW;
+        currentTokens = [tok];
+      } else {
+        currentTokens.push(tok);
+      }
+    }
+
+    if (currentTokens.length > 0) {
+      lines.push({
+        tokens: currentTokens,
+        hasExplicitAsterisks: para.hasExplicitAsterisks,
+        isSide: currentIsSide,
+        maxW: currentMaxW,
+        yOffset: curY - startY,
+      });
+      curY += lineHeight;
+    }
+  }
+
+  const totalLines = lines.length;
+  const anyExplicit = lines.some((l) => l.hasExplicitAsterisks);
+  const splitStartLine = totalLines >= 2 ? Math.ceil(totalLines / 2) : totalLines;
+
+  return lines.map((line, lineIdx) => {
+    const autoRedLine = twoToneEnabled && !anyExplicit && lineIdx >= splitStartLine;
+    return {
+      isSide: line.isSide,
+      maxW: line.maxW,
+      yOffset: line.yOffset,
+      tokens: line.tokens.map((tok) => ({
+        word: tok.word,
+        color: tok.explicitHighlight || autoRedLine ? highlightColor : defaultColor,
+      })),
+    };
+  });
+}
+
+function measureSpeakerAttribution(ctx, state, sutonnyInstalled, textMaxW, nameSize = 36) {
   const speakerName = String(state.speakerName || "").trim();
   const speakerTitle = String(state.speakerTitle || "").trim();
 
-  ctx.save();
-  ctx.textAlign = "left";
   if (!speakerName && !speakerTitle) {
-    if (!state.isExporting) {
-      ctx.fillStyle = "rgba(255, 255, 255, 0.30)";
-      ctx.font = '600 24px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
-      ctx.textBaseline = "middle";
-      ctx.fillText("বক্তার নাম ও পদবি এখানে দেখানো হবে", textX, centerY, textMaxW);
-    }
-    ctx.restore();
-    return;
+    return {
+      empty: true,
+      totalH: state.isExporting ? 0 : 108,
+      nameInfo: null,
+      titleInfo: null,
+      titleLines: [],
+      titleSize: 24,
+      titleLineH: 31,
+      nameH: 0,
+      barH: 4,
+      barGapTop: 0,
+      barGapBottom: 0,
+    };
   }
 
   const fontKey = state.headlineFont === "SutonnyMJ" ? "SutonnyMJ" : "Hind Siliguri";
@@ -1117,6 +1233,7 @@ function drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, centerY, te
   const titleLineH = 31;
   let titleLines = [];
   if (titleInfo) {
+    ctx.save();
     ctx.font = `600 ${titleSize}px ${titleInfo.fontFamily}`;
     titleLines = wrapStyledLines(
       ctx,
@@ -1126,6 +1243,7 @@ function drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, centerY, te
       "rgba(255, 245, 214, 0.92)",
       false
     ).slice(0, 2);
+    ctx.restore();
   }
 
   const nameH = nameInfo ? Math.round(nameSize * 1.18) : 0;
@@ -1135,36 +1253,281 @@ function drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, centerY, te
   const titleH = titleLines.length * titleLineH;
   const totalH = nameH + barGapTop + barH + barGapBottom + titleH;
 
-  let curY = centerY - totalH / 2;
+  return {
+    empty: false,
+    totalH,
+    nameInfo,
+    titleInfo,
+    titleLines,
+    titleSize,
+    titleLineH,
+    nameH,
+    barH,
+    barGapTop,
+    barGapBottom,
+  };
+}
+
+function drawSpeakerAttribution(
+  ctx,
+  state,
+  sutonnyInstalled,
+  textX,
+  centerY,
+  textMaxW,
+  nameSize = 36,
+  align = "left"
+) {
+  const m = measureSpeakerAttribution(ctx, state, sutonnyInstalled, textMaxW, nameSize);
+  const textAlign = align === "right" ? "right" : "left";
+
+  ctx.save();
+  ctx.textAlign = textAlign;
+  if (m.empty) {
+    if (!state.isExporting) {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.30)";
+      ctx.font = '600 24px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+      ctx.textBaseline = "middle";
+      ctx.fillText("বক্তার নাম ও পদবি এখানে দেখানো হবে", textX, centerY, textMaxW);
+    }
+    ctx.restore();
+    return;
+  }
+
+  let curY = centerY - m.totalH / 2;
   ctx.textBaseline = "top";
 
-  if (nameInfo) {
+  if (m.nameInfo) {
     ctx.save();
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = `800 ${nameSize}px ${nameInfo.fontFamily}`;
+    ctx.font = `800 ${nameSize}px ${m.nameInfo.fontFamily}`;
     ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
     ctx.shadowBlur = 6;
     ctx.shadowOffsetY = 2;
-    ctx.fillText(nameInfo.text, textX, curY, textMaxW);
+    ctx.fillText(m.nameInfo.text, textX, curY, textMaxW);
     ctx.restore();
-    curY += nameH + barGapTop;
+    curY += m.nameH + m.barGapTop;
   }
 
+  const barW = Math.min(84, textMaxW);
+  const barX = textAlign === "right" ? textX - barW : textX;
   ctx.fillStyle = "#FFE066";
-  roundedRectPath(ctx, textX, curY, Math.min(84, textMaxW), barH, 2);
+  roundedRectPath(ctx, barX, curY, barW, m.barH, 2);
   ctx.fill();
-  curY += barH + barGapBottom;
+  curY += m.barH + m.barGapBottom;
 
-  if (titleInfo && titleLines.length > 0) {
+  if (m.titleInfo && m.titleLines.length > 0) {
     ctx.fillStyle = "rgba(255, 245, 214, 0.92)";
-    ctx.font = `600 ${titleSize}px ${titleInfo.fontFamily}`;
-    for (const lineTokens of titleLines) {
+    ctx.font = `600 ${m.titleSize}px ${m.titleInfo.fontFamily}`;
+    for (const lineTokens of m.titleLines) {
       const lineStr = lineTokens.map((t) => t.word).join(" ");
       ctx.fillText(lineStr, textX, curY, textMaxW);
-      curY += titleLineH;
+      curY += m.titleLineH;
     }
   }
   ctx.restore();
+}
+
+function drawCircleQuoteLTextBlock(ctx, state, sutonnyInstalled, geom) {
+  const { topLeft, topRight, sideLeft, sideRight, zoneTop, splitY, zoneBottom } = geom;
+  const topW = Math.max(120, topRight - topLeft);
+  const sideW = Math.max(120, sideRight - sideLeft);
+  const align = state.headlineAlign || "center";
+  const offsetY = Math.max(-80, Math.min(80, Number(state.headlineOffsetY) || 0));
+  const lineHeightMult = Math.max(0.95, Math.min(1.6, Number(state.headlineLineHeight) || 1.16));
+
+  // L-shaped clip path covering both blue boxes (top full-width + left column above speaker box)
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(topLeft - 8, zoneTop - 8);
+  ctx.lineTo(topRight + 8, zoneTop - 8);
+  ctx.lineTo(topRight + 8, splitY + 8);
+  ctx.lineTo(sideRight + 8, splitY + 8);
+  ctx.lineTo(sideRight + 8, zoneBottom + 8);
+  ctx.lineTo(sideLeft - 8, zoneBottom + 8);
+  ctx.closePath();
+  ctx.clip();
+
+  const subTrimmed = String(state.subHeadline || "").trim();
+  let subInfo = null;
+  let subSize = 30;
+  let subLineH = 0;
+  let subLines = [];
+  let subBlockH = 0;
+
+  if (subTrimmed) {
+    subInfo = resolveFontAndText(subTrimmed, state.subFont, sutonnyInstalled);
+    subSize = Math.max(18, Math.min(54, Number(state.subFontSize) || 30));
+    subLineH = Math.round(subSize * 1.24);
+    ctx.save();
+    ctx.font = `${subInfo.subWeight} ${subSize}px ${subInfo.fontFamily}`;
+    subLines = wrapStyledLinesLShaped(
+      ctx,
+      subInfo.text,
+      zoneTop,
+      subLineH,
+      topW,
+      sideW,
+      splitY,
+      state.subColor || "#FFE066",
+      state.subColor || "#FFE066",
+      false
+    ).slice(0, 2);
+    ctx.restore();
+    subBlockH = subLines.length * subLineH;
+  }
+
+  const subGap = subLines.length > 0 ? 12 : 0;
+  const subReservedH = subLines.length > 0 ? subBlockH + subGap : 0;
+
+  const drawSubLinesAt = (baseY) => {
+    if (!subInfo || subLines.length === 0) return;
+    ctx.save();
+    ctx.font = `${subInfo.subWeight} ${subSize}px ${subInfo.fontFamily}`;
+    ctx.textBaseline = "top";
+    ctx.fillStyle = state.subColor || "#FFE066";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.32)";
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    for (const line of subLines) {
+      const lLeft = line.isSide ? sideLeft : topLeft;
+      const lRight = line.isSide ? sideRight : topRight;
+      const lMaxW = line.isSide ? sideW : topW;
+      const subX = align === "left" ? lLeft : align === "right" ? lRight : (lLeft + lRight) / 2;
+      ctx.textAlign = align;
+      const lineStr = line.tokens.map((t) => t.word).join(" ");
+      ctx.fillText(lineStr, subX, baseY + line.yOffset, lMaxW);
+    }
+    ctx.restore();
+  };
+
+  const hlTrimmed = String(state.headline || "").trim();
+  if (!hlTrimmed) {
+    if (subLines.length > 0) {
+      drawSubLinesAt(zoneTop + 4 + offsetY);
+    }
+    if (!state.isExporting) {
+      const placeholderTop = zoneTop + (subLines.length > 0 ? subBlockH + 14 : 0);
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+      ctx.font = '700 38px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        "উক্তি বা বক্তব্য এখানে দেখানো হবে",
+        (topLeft + topRight) / 2,
+        (placeholderTop + Math.max(placeholderTop + 60, splitY)) / 2,
+        topW
+      );
+      ctx.restore();
+    }
+    ctx.restore();
+    return 0;
+  }
+
+  const hlInfo = resolveFontAndText(hlTrimmed, state.headlineFont, sutonnyInstalled);
+  const autoFit = state.headlineAutoFit === true;
+  const hlStartBaseY = zoneTop + subReservedH;
+
+  const measureLayoutAtSize = (size) => {
+    ctx.font = `${hlInfo.headlineWeight} ${size}px ${hlInfo.fontFamily}`;
+    const lineHeight = Math.round(size * lineHeightMult);
+    const lines = wrapStyledLinesLShaped(
+      ctx,
+      hlInfo.text,
+      hlStartBaseY,
+      lineHeight,
+      topW,
+      sideW,
+      splitY,
+      state.headlineColor || "#FFFFFF",
+      state.highlightColor || "#FFE066",
+      state.twoToneEnabled === true
+    );
+    const blockHeight = lines.length * lineHeight;
+    let overflowsWidth = false;
+    for (const line of lines) {
+      const spaceW = ctx.measureText(" ").width;
+      const w =
+        line.tokens.reduce((sum, t) => sum + ctx.measureText(t.word).width, 0) +
+        Math.max(0, line.tokens.length - 1) * spaceW;
+      if (w > line.maxW * 1.01) {
+        overflowsWidth = true;
+        break;
+      }
+    }
+    return { hlSize: size, lines, lineHeight, blockHeight, overflowsWidth };
+  };
+
+  let layout;
+  if (autoFit) {
+    for (let size = 84; size >= 24; size -= 2) {
+      const candidate = measureLayoutAtSize(size);
+      layout = candidate;
+      if (
+        !candidate.overflowsWidth &&
+        hlStartBaseY + candidate.blockHeight <= zoneBottom
+      ) {
+        break;
+      }
+    }
+  } else {
+    const manualSize = Math.max(24, Math.min(110, Number(state.headlineFontSize) || 54));
+    layout = measureLayoutAtSize(manualSize);
+  }
+
+  // Compute smart vertical shift: center inside top box if all lines fit above splitY,
+  // otherwise shift slightly downward without ever pushing a wide top line into the circle.
+  const combinedEndY = hlStartBaseY + layout.blockHeight;
+  let shiftY = 0;
+  if (combinedEndY <= splitY) {
+    const topAvail = Math.max(0, splitY - zoneTop);
+    const combinedH = subReservedH + layout.blockHeight;
+    shiftY = Math.max(0, Math.round((topAvail - combinedH) / 2));
+  } else {
+    const lastTopSub = [...subLines].reverse().find((l) => !l.isSide);
+    const lastTopHl = [...layout.lines].reverse().find((l) => !l.isSide);
+    let lastTopBottom = zoneTop;
+    if (lastTopHl) {
+      lastTopBottom = hlStartBaseY + lastTopHl.yOffset + layout.lineHeight * 0.92;
+    } else if (lastTopSub) {
+      lastTopBottom = zoneTop + lastTopSub.yOffset + subLineH * 0.92;
+    }
+    const maxSafeShift = Math.max(0, Math.floor(splitY - lastTopBottom));
+    const remainingBottom = Math.max(0, zoneBottom - combinedEndY);
+    shiftY = Math.min(Math.round(remainingBottom / 2), maxSafeShift);
+  }
+
+  const finalShiftY = shiftY + offsetY;
+  const subDrawY = zoneTop + finalShiftY;
+  const hlDrawY = hlStartBaseY + finalShiftY;
+
+  if (subLines.length > 0) {
+    drawSubLinesAt(subDrawY);
+  }
+
+  ctx.save();
+  ctx.font = `${hlInfo.headlineWeight} ${layout.hlSize}px ${hlInfo.fontFamily}`;
+  applyHeadlineShadow(ctx, state);
+  for (const line of layout.lines) {
+    const lLeft = line.isSide ? sideLeft : topLeft;
+    const lRight = line.isSide ? sideRight : topRight;
+    const lMaxW = line.isSide ? sideW : topW;
+    drawAlignedHeadlineLines(
+      ctx,
+      [line.tokens],
+      hlDrawY + line.yOffset,
+      layout.lineHeight,
+      lMaxW,
+      align,
+      lLeft,
+      lRight
+    );
+  }
+  ctx.restore();
+  ctx.restore();
+
+  return layout.hlSize;
 }
 
 function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
@@ -1271,35 +1634,65 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
     return hlSize;
   }
 
-  // Default "circle" layout: spacious quote top, large circular portrait on bottom-right, speaker attribution bottom-left
+  // Default "circle" layout:
+  // - Two blue boxes (top full-width + left column above speaker box) hold Sub Headline + Quote in an L-shaped flow
+  // - Bottom-right holds the large circular portrait
+  // - Bottom-left (yellow box) holds Speaker Name + Speaker Title
   const avatarR = Math.round(quoteImgSize / 2);
   const avatarCx = CARD_WIDTH - 24 - avatarR;
   const avatarCy = contentBottom - 6 - avatarR;
-  const quoteBottom = Math.max(380, avatarCy - avatarR - 18);
-
-  ctx.save();
-  ctx.fillStyle = "rgba(255, 224, 102, 0.26)";
-  ctx.font = "900 156px Georgia, serif";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillText("“", 40, contentTop - 4);
-
-  ctx.fillStyle = "rgba(255, 224, 102, 0.16)";
-  ctx.font = "900 120px Georgia, serif";
-  ctx.textAlign = "right";
-  ctx.textBaseline = "top";
-  ctx.fillText("”", CARD_WIDTH - 48, quoteBottom - 98);
-  ctx.restore();
-
-  const hlSize = drawQuoteTextBlock(
+  const textX = 48;
+  const sideRight = Math.max(260, avatarCx - avatarR - 30);
+  const textMaxW = Math.max(220, sideRight - textX);
+  const speakerNameSize = 40;
+  const speakerMetrics = measureSpeakerAttribution(
     ctx,
     state,
     sutonnyInstalled,
-    52,
-    CARD_WIDTH - 52,
-    contentTop + 4,
-    quoteBottom
+    textMaxW,
+    speakerNameSize
   );
+  const speakerBottom = contentBottom - 10;
+  const speakerReservedH = speakerMetrics.empty
+    ? state.isExporting
+      ? 0
+      : 108
+    : speakerMetrics.totalH;
+  const speakerCenterY = speakerMetrics.empty
+    ? speakerBottom - 54
+    : speakerBottom - speakerMetrics.totalH / 2;
+  const speakerTop = speakerReservedH > 0 ? speakerBottom - speakerReservedH : contentBottom;
+
+  const zoneTop = contentTop + 4;
+  const splitY = Math.max(contentTop + 96, avatarCy - avatarR - 18);
+  const zoneBottom = Math.max(
+    splitY + 40,
+    speakerReservedH > 0 ? speakerTop - 22 : contentBottom - 16
+  );
+
+  ctx.save();
+  ctx.fillStyle = "rgba(255, 224, 102, 0.24)";
+  ctx.font = "900 156px Georgia, serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText("“", 36, contentTop - 6);
+
+  ctx.fillStyle = "rgba(255, 224, 102, 0.14)";
+  ctx.font = "900 120px Georgia, serif";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  ctx.fillText("”", CARD_WIDTH - 46, Math.max(contentTop + 40, splitY - 96));
+  ctx.restore();
+
+  const hlSize = drawCircleQuoteLTextBlock(ctx, state, sutonnyInstalled, {
+    topLeft: textX,
+    topRight: CARD_WIDTH - 48,
+    sideLeft: textX,
+    sideRight,
+    zoneTop,
+    splitY,
+    zoneBottom,
+  });
 
   // Large circular speaker portrait on the bottom-right with soft drop shadow
   ctx.save();
@@ -1341,9 +1734,16 @@ function renderQuoteCard(ctx, state, assets, sutonnyInstalled) {
   }
   ctx.restore();
 
-  const textX = 48;
-  const textMaxW = Math.max(240, avatarCx - avatarR - 26 - textX);
-  drawSpeakerAttribution(ctx, state, sutonnyInstalled, textX, avatarCy, textMaxW, 42);
+  drawSpeakerAttribution(
+    ctx,
+    state,
+    sutonnyInstalled,
+    sideRight,
+    speakerCenterY,
+    textMaxW,
+    speakerNameSize,
+    "right"
+  );
 
   return hlSize;
 }
